@@ -73,13 +73,13 @@ namespace Business.RegFileCreators
                         #region Creazione txt normale
                         //vado a creare il txt per una semplice registrazione GPS,NFC o QrCode
                         string regRow = "";
-                        if (fluReg.CodiceNFC != "" && !string.IsNullOrEmpty(fluReg.CodiceNFC))
+                        if (fluReg.ValoreTimbratura != "" && !string.IsNullOrEmpty(fluReg.ValoreTimbratura))
                         {
                             #region Reg senza coordinate
                             string verso = "";
                             regRow = String.Format("{0};{1};{2};{3};{4};{5};{6};{7};{8}",
                                 fluReg.CodiceFru,
-                                fluReg.CodiceNFC,
+                                fluReg.ValoreTimbratura,
                                 fluReg.DataRegistrazione.Year,
                                 fluReg.DataRegistrazione.Month.ToString("00"),
                                 fluReg.DataRegistrazione.Day.ToString("00"),
@@ -88,12 +88,44 @@ namespace Business.RegFileCreators
                                 fluReg.DataRegistrazione.Second.ToString("00"),
                                 verso
                             );
+                            regsToWrite.Add(regRow);
+                            last = fluReg;
                             #endregion
-
+                        }
+                        else 
+                        {
+                            #region Reg con coordinate
+                            regRow = String.Format("{0};{1};{2};{3};{4};{5};{6};{7};{8};{9};{10};;",
+                                    fluReg.CodiceFru,
+                                    AggiungiZeriASinistra(fluReg.Latitudine.ToString("00.0000000").Remove(3, 1), 10),
+                                    fluReg.DataRegistrazione.Year,
+                                    fluReg.DataRegistrazione.Month.ToString("00"),
+                                    fluReg.DataRegistrazione.Day.ToString("00"),
+                                    fluReg.DataRegistrazione.Hour.ToString("00"),
+                                    fluReg.DataRegistrazione.Minute.ToString("00"),
+                                    fluReg.DataRegistrazione.Second.ToString("00"),
+                                    NO_TAG_REFERENCE,
+                                    MARKER_LATITUDINE,
+                                    "N"
+                                    );
+                            regsToWrite.Add(regRow);
+                            regRow = String.Format("{0};{1};{2};{3};{4};{5};{6};{7};{8};{9};{10};;",
+                                fluReg.CodiceFru,
+                                AggiungiZeriASinistra(fluReg.Longitudine.ToString("00.0000000").Remove(3, 1), 10),
+                                fluReg.DataRegistrazione.Year,
+                                fluReg.DataRegistrazione.Month.ToString("00"),
+                                fluReg.DataRegistrazione.Day.ToString("00"),
+                                fluReg.DataRegistrazione.Hour.ToString("00"),
+                                fluReg.DataRegistrazione.Minute.ToString("00"),
+                                fluReg.DataRegistrazione.Second.ToString("00"),
+                                NO_TAG_REFERENCE,
+                                MARKER_LONGITUDINE,
+                                "E"
+                            );
                             regsToWrite.Add(regRow);
                             #endregion
-                            last = fluReg;
                         }
+                        #endregion
                     }
                 }
                 File.WriteAllLines(fileNamePatter, regsToWrite.ToArray());

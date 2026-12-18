@@ -12,14 +12,26 @@ namespace Business.DataClasses.BackendNewDTOs
     {
         public int Id { get; set; }
 
+        [JsonProperty("idAcquisizione")]
+        public int acquisizioneId { get; set; }
+
         [JsonProperty("matricola")]
         public string CodiceFru { get; set; }
 
         [JsonProperty("DataRegistrazione")]
         public DateTime DataRegistrazione { get; set; }
 
-        [JsonProperty("Valore NFC")]
-        public string CodiceNFC { get; set; }
+        [JsonProperty("Codice Letto")]
+        public string ValoreTimbratura { get; set; }
+
+        [JsonProperty("Latitudine", NullValueHandling = NullValueHandling.Ignore)]
+        public double Latitudine { get; set; }
+
+        [JsonProperty("Longitudine", NullValueHandling = NullValueHandling.Ignore)]
+        public double Longitudine { get; set; }
+
+        [JsonProperty("Note", NullValueHandling = NullValueHandling.Ignore)]
+        public string Note { get; set; }
 
         [JsonProperty("verso")]
         public string verso { get; set; }

@@ -4398,7 +4398,7 @@ namespace Business.BusinessExtension
                 {
                     if (route != null) 
                     {
-                        returnList.Add(GenerateNewRegTimesheet(col.Col_Id, isDecimalHours, regVsToSplit.Where(regv => regv.Note_Reg == route).ToList(), route, firstMonthDate, lastMonthDate, timesheetOrder, 0, requestedForWeeklyTotals, usaFisiche: usaFisiche));
+                        //returnList.Add(GenerateNewRegTimesheet(col.Col_Id, isDecimalHours, regVsToSplit.Where(regv => regv.Note_Reg == route).ToList(), route, firstMonthDate, lastMonthDate, timesheetOrder, 0, requestedForWeeklyTotals, usaFisiche: usaFisiche));
                     }
                 }
             }
@@ -11354,7 +11354,7 @@ namespace Business.BusinessExtension
                     {
                         if (RepoManager.ParamRepo.GetCustomizationFromEnum(CustomizationEnum.CalculateIndennità) == 1)
                         {
-                            justificationCartellini.AddRange(GenerateRegVTimesheetsByOtherEntity(baseColRegVs.ToList(), col, isDecimalHours, just, minDate, maxDate, ++tsOrder, showWeeklyTotal));
+                            justificationCartellini.AddRange(GenerateRegVTimesheetsByOtherEntity(baseColRegVs.ToList(), col, isDecimalHours, just, minDate, maxDate, ++tsOrder, showWeeklyTotal,true));
                         }
                         else 
                         {

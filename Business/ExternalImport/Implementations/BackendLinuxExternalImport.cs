@@ -1,5 +1,4 @@
 ﻿using Business.DataClasses.BackendNewDTOs;
-using Business.DataClasses.FlutterAppDTOs;
 using Business.ExternalImports;
 using Business.HttpHub;
 using Business.HttpHub.HttpHubs;
@@ -129,51 +128,51 @@ namespace Business.ExternalImport.Implementations
         /// </summary>
         public void SetSynced()
         {
-           // string apiEndpoint = "/app/ws/setSynced";
-           // List<int> ids = new List<int>();
-           //
-           // if (registrazioni != null)
-           // {
-           //     foreach (var reg in registrazioni)
-           //     {
-           //         ids.Add(reg.acquisizioneId);
-           //     }
-           // }
-           //
-           // if (ids.Count > 0)
-           // {
-           //     _ = Task.Run(async () =>
-           //     {
-           //
-           //         try
-           //         {
-           //             IdsResponse idsPayload = new IdsResponse { Ids = ids };
-           //             string jsonContent = JsonSerializer.Serialize(idsPayload);
-           //
-           //             using (HttpClient client = new HttpClient())
-           //             {
-           //                 HttpContent content = new StringContent(jsonContent, Encoding.UTF8, "application/json");
-           //                 client.Timeout = TimeSpan.FromMinutes(1);
-           //                 String endpoint = "https://" + bridge.Host + apiEndpoint;
-           //                 HttpResponseMessage resp = await client.PostAsync(endpoint, content);
-           //
-           //                 string respBody = await resp.Content.ReadAsStringAsync();
-           //                 if (resp.StatusCode == System.Net.HttpStatusCode.OK)
-           //                     _log.InfoFormat("Timbrature acquisitore app contrassegnate inviate correttamente");
-           //                 else
-           //                     _log.ErrorFormat("Errore nella contrassegnazione delle timbrature del backend app come inviate: " + respBody);
-           //             }
-           //         }
-           //         catch (TimeoutException te)
-           //         {
-           //             _log.ErrorFormat("Timeout nella contrassegnazione delle timbrature acquisitore app: " + te.Message);
-           //         }
-           //         catch (Exception ex)
-           //         {
-           //             _log.ErrorFormat("Errore nel metodo della contrassegnazione delle timbrature app:" + ex.Message);
-           //         }
-           //     });
-           // }
+           string apiEndpoint = "/api/setSynched";
+           List<int> ids = new List<int>();
+           
+           if (registrazioni != null)
+           {
+               foreach (var reg in registrazioni)
+               {
+                   ids.Add(reg.acquisizioneId);
+               }
+           }
+           
+           if (ids.Count > 0)
+           {
+               _ = Task.Run(async () =>
+               {
+           
+                   try
+                   {
+                       IdsResponse idsPayload = new IdsResponse { Ids = ids };
+                       string jsonContent = JsonSerializer.Serialize(idsPayload);
+           
+                       using (HttpClient client = new HttpClient())
+                       {
+                           HttpContent content = new StringContent(jsonContent, Encoding.UTF8, "application/json");
+                           client.Timeout = TimeSpan.FromMinutes(1);
+                           String endpoint = "https://" + bridge.Host + apiEndpoint;
+                           HttpResponseMessage resp = await client.PostAsync(endpoint, content);
+           
+                           string respBody = await resp.Content.ReadAsStringAsync();
+                           if (resp.StatusCode == System.Net.HttpStatusCode.OK)
+                               _log.InfoFormat("Timbrature acquisitore app contrassegnate inviate correttamente");
+                           else
+                               _log.ErrorFormat("Errore nella contrassegnazione delle timbrature del backend app come inviate: " + respBody);
+                       }
+                   }
+                   catch (TimeoutException te)
+                   {
+                       _log.ErrorFormat("Timeout nella contrassegnazione delle timbrature acquisitore app: " + te.Message);
+                   }
+                   catch (Exception ex)
+                   {
+                       _log.ErrorFormat("Errore nel metodo della contrassegnazione delle timbrature app:" + ex.Message);
+                   }
+               });
+           }
         }
 
     }

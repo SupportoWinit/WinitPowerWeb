@@ -2036,55 +2036,62 @@ namespace PowerWeb.Pages
         {
             JObject response = new JObject();
 
-            Tab_Excel_Model model = RepoManager.Tab_Excel_ModelRepo.First(c => c.ExcelModel_Id == excelModelId);
-
-            _exportContext.SetSelectedKeys(selectedCols);
-            _exportContext.SetExportMonth(period);
-            _exportContext.SetExport(model);
-
-            JArray errors = new JArray();
-
-            if (_exportContext.GenerateExport(ref errors))
+            if (RepoManager.ParamRepo.IsElaborationReady())
             {
-                response = JObject.FromObject(_exportContext.GetDownloadExportParams());
-                if (errors.Any())
-                    response.Add(nameof(errors), errors);
+                Tab_Excel_Model model = RepoManager.Tab_Excel_ModelRepo.First(c => c.ExcelModel_Id == excelModelId);
 
-                //bool rtn = SaveAsPdf("D:\\download\\Export Hotel (6).xlsx");
-            }
-            else
-            {
-                response.Add("fatalError", "Errore durante la generazione dell'export! Contattare l'assistenza!");
-            }
+                _exportContext.SetSelectedKeys(selectedCols);
+                _exportContext.SetExportMonth(period);
+                _exportContext.SetExport(model);
 
+                JArray errors = new JArray();
 
-
-            #region AGGIORNAMENTO DATA EXPORT COLLABORATORE
-
-            JArray exportedColsDates = new JArray();
-
-            foreach (var colId in selectedCols)
-            {
-                Col processingCol = RepoManager.ColRepo.SingleOrDefault(c => c.Col_Id == colId);
-                if (processingCol != default(Col))
+                if (_exportContext.GenerateExport(ref errors))
                 {
-                    if (processingCol.Data_Ultimo_Cartellino_Esportato == null || processingCol.Data_Ultimo_Cartellino_Esportato < period)
+                    response = JObject.FromObject(_exportContext.GetDownloadExportParams());
+                    if (errors.Any())
+                        response.Add(nameof(errors), errors);
+
+                    //bool rtn = SaveAsPdf("D:\\download\\Export Hotel (6).xlsx");
+                }
+                else
+                {
+                    response.Add("fatalError", "Errore durante la generazione dell'export! Contattare l'assistenza!");
+                }
+
+
+
+                #region AGGIORNAMENTO DATA EXPORT COLLABORATORE
+
+                JArray exportedColsDates = new JArray();
+
+                foreach (var colId in selectedCols)
+                {
+                    Col processingCol = RepoManager.ColRepo.SingleOrDefault(c => c.Col_Id == colId);
+                    if (processingCol != default(Col))
                     {
-                        processingCol.Data_Ultimo_Cartellino_Esportato = period;
+                        if (processingCol.Data_Ultimo_Cartellino_Esportato == null || processingCol.Data_Ultimo_Cartellino_Esportato < period)
+                        {
+                            processingCol.Data_Ultimo_Cartellino_Esportato = period;
 
-                        JObject colDate = new JObject();
-                        colDate.Add("codice", processingCol.Col_Id);
-                        colDate.Add("date", period);
+                            JObject colDate = new JObject();
+                            colDate.Add("codice", processingCol.Col_Id);
+                            colDate.Add("date", period);
 
-                        exportedColsDates.Add(colDate);
+                            exportedColsDates.Add(colDate);
+                        }
                     }
                 }
+                RepoManager.ColRepo.SaveChanges();
+
+                response.Add("exportedDatesCols", "Test"/*exportedColsDates*/);
+
+                #endregion
             }
-            RepoManager.ColRepo.SaveChanges();
-
-            response.Add("exportedDatesCols", "Test"/*exportedColsDates*/);
-
-            #endregion
+            else 
+            {
+                response.Add("fatalError", "Errore durante la generazione dell'export! Elaborazione in corso");
+            }
 
             return JsonConvert.SerializeObject(response);
 

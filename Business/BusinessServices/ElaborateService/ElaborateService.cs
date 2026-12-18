@@ -1090,10 +1090,27 @@ namespace Business.BusinessServices.ElaborateService
             if (RepoManager.ParamRepo.ParametersRow.Flag_Calcolo_Viaggi && RepoManager.ParamRepo.ParametersRow.Abilita_Viaggi)
             {
                 // se ci sono dei viaggi da cancellare, procedo alla loro eliminazione
-                IEnumerable<Reg> tripsToDelete = regs.Where(reg => reg.Registrazione_Tipo_Reg == (int)RegTypeEnum.Trip).ToList();
+                List<Reg> tripsToDelete = regs.Where(reg => reg.Registrazione_Tipo_Reg == (int)RegTypeEnum.Trip).ToList();
 
                 if (tripsToDelete.Any())
+                {
+                    // si tolgono i riferimenti verso i viaggi da cancellare (FK_Reg_Reg su RiferimentoRRN_Reg)
+                    // per evitare errori di integrità referenziale
+                    var tripIds = tripsToDelete.Select(t => t.Reg_Id).ToList();
+
+                    // registrazioni a database (anche fuori intervallo o non viaggi) che puntano ai viaggi da cancellare
+                    var referencingRegs = RepoManager.RegRepo
+                        .Find(r => r.RiferimentoRRN_Reg.HasValue && tripIds.Contains(r.RiferimentoRRN_Reg.Value))
+                        .Where(r => !tripIds.Contains(r.Reg_Id))
+                        .ToList();
+                    referencingRegs.ForEach(r => r.RiferimentoRRN_Reg = null);
+
+                    // si sganciano anche i viaggi tra loro, così i batch della BulkDelete non vanno in conflitto
+                    tripsToDelete.ForEach(t => t.RiferimentoRRN_Reg = null);
+
+                    RepoManager.RegRepo.BulkUpdate(referencingRegs.Concat(tripsToDelete).ToList());
                     RepoManager.RegRepo.BulkDelete(tripsToDelete);
+                }
             }
 
             #endregion

@@ -240,8 +240,8 @@ namespace Business.Repository.Custom
                 }
 
                 // è possibile inserire date di inzio dell'orario soalmente se corrispondono con un lunedì
-                if (entity.Data_Inizio.DayOfWeek != DayOfWeek.Monday)
-                    result.AddOrAppend(CommonService.GetPropertyName(() => entity.Data_Inizio), BusinessService.GetLocalizedString(PowerWebResources.ERR_DATA_INIZIO_DEVE_ESSERE_LUNEDI));
+                //if (entity.Data_Inizio.DayOfWeek != DayOfWeek.Monday)
+                //    result.AddOrAppend(CommonService.GetPropertyName(() => entity.Data_Inizio), BusinessService.GetLocalizedString(PowerWebResources.ERR_DATA_INIZIO_DEVE_ESSERE_LUNEDI));
 
                 //
                 //6) Scrittura del Record di LOG

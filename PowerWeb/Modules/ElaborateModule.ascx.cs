@@ -74,6 +74,24 @@ namespace PowerWeb.Modules
             
         }
 
+        protected Business.DataClasses.FlutterAppDTOs.CountReg getTimbratureLinux()
+        {
+            string connection = "/api/timbrature_da_importare";
+            Business.HttpHub.FlutterAppHttpModule bridge = new FlutterAppHub();
+            bridge.Host = "licensehub.winitsrl.it";
+            int index = RepoManager.ParamRepo.ParametersRow.Indice_Timbrature_FlutterApp;
+            IEnumerable<Business.DataClasses.FlutterAppDTOs.CountReg> count = bridge.Get<List<Business.DataClasses.FlutterAppDTOs.CountReg>>(CreateStandardPayload(index), connection);
+            if (count != null)
+            {
+                return count.First();
+            }
+            else
+            {
+                return default;
+            }
+
+        }
+
         private JObject CreateStandardPayload(int index)
         {
             JObject request = JObject.FromObject(new
@@ -742,6 +760,7 @@ namespace PowerWeb.Modules
                 catch (Exception ex)
                 {
                     _log.Error("Elaborazione viaggi terminata son errore " + ex.Message);
+                    _log.Error("Elaborazione viaggi terminata son errore - Inner Message " + ex.InnerException);
                 }
             }
         }       
@@ -830,6 +849,8 @@ namespace PowerWeb.Modules
         {
             Business.DataClasses.FlutterAppDTOs.CountReg msg;
             msg = getTimbratureFlutter();
+            //msg = getTimbratureLinux();
+            
             // impostazione della label che indica la presenza su server di file reg da importare
             LblSeverFileNameToImport.Text = "NON sono presenti dei file su server da importare";
 
@@ -843,7 +864,7 @@ namespace PowerWeb.Modules
                 LblSeverFileNameToImport.Text = "Sono presenti delle registrazioni sospese";
             }
 
-            else if (HasFilesToImport || msg.NumeroReg != "0")
+            else if (HasFilesToImport || msg != default)
             {
                 LblSeverFileNameToImport.Text = "Sono presenti dei file da importare";
             }

@@ -4,8 +4,10 @@ using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using BingMapsRESTToolkit;
+using log4net;
 
 public class Indirizzo
 {
@@ -31,10 +33,69 @@ internal class AddressSearchInfo
     public string Postcode { get; set; }
 }
 
+/// <summary>
+/// Stato di un servizio di geocodifica esterno: pausa automatica dopo errori di blocco/quota
+/// e intervallo minimo tra due richieste.
+/// </summary>
+internal class GeocodeProvider
+{
+    private readonly SemaphoreSlim _turno = new SemaphoreSlim(1, 1);
+    private long _sospesoFinoTicks;
+    private DateTime _ultimaRichiesta = DateTime.MinValue;
+
+    public GeocodeProvider(string nome, TimeSpan pausaDopoBlocco, TimeSpan intervalloMinimo)
+    {
+        Nome = nome;
+        PausaDopoBlocco = pausaDopoBlocco;
+        IntervalloMinimo = intervalloMinimo;
+    }
+
+    public string Nome { get; }
+    public TimeSpan PausaDopoBlocco { get; }
+    public TimeSpan IntervalloMinimo { get; }
+
+    public bool IsSospeso => DateTime.Now.Ticks < Interlocked.Read(ref _sospesoFinoTicks);
+
+    public void Sospendi(TimeSpan durata)
+    {
+        Interlocked.Exchange(ref _sospesoFinoTicks, DateTime.Now.Add(durata).Ticks);
+    }
+
+    /// <summary>Esegue la richiesta rispettando l'intervallo minimo tra una chiamata e l'altra.</summary>
+    public async Task<HttpResponseMessage> InviaAsync(HttpClient client, HttpRequestMessage request)
+    {
+        await _turno.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            TimeSpan attesa = _ultimaRichiesta.Add(IntervalloMinimo) - DateTime.Now;
+            if (attesa > TimeSpan.Zero)
+                await Task.Delay(attesa).ConfigureAwait(false);
+
+            _ultimaRichiesta = DateTime.Now;
+            return await client.SendAsync(request).ConfigureAwait(false);
+        }
+        finally
+        {
+            _turno.Release();
+        }
+    }
+}
+
 public class ReverseGeocodeService
 {
-    private static readonly HttpClient Client = new HttpClient();
+    private static readonly ILog _log = LogManager.GetLogger(typeof(ReverseGeocodeService));
+
+    private static readonly HttpClient Client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
     private const int MinimumGeocodeConfidence = 6;
+
+    /// <summary>Soglia di richieste giornaliere OpenCage residue sotto la quale si scrive un avviso a log.</summary>
+    private const int OpenCageSogliaAvviso = 100;
+
+    // OpenCage: servizio a quota giornaliera, nessun limite di frequenza oltre a quello del piano
+    private static readonly GeocodeProvider OpenCage = new GeocodeProvider("OpenCage", TimeSpan.FromHours(1), TimeSpan.Zero);
+
+    // Photon pubblico (komoot): uso "ragionevole", max ~1 richiesta al secondo; se blocca si attende qualche ora
+    private static readonly GeocodeProvider Photon = new GeocodeProvider("Photon", TimeSpan.FromHours(6), TimeSpan.FromSeconds(1));
 
     private readonly string _apiKey;
 
@@ -43,18 +104,74 @@ public class ReverseGeocodeService
         _apiKey = apiKey;
     }
 
+    /// <summary>
+    /// Esegue una chiamata a un servizio di geocodifica. Ritorna il json della risposta oppure null
+    /// (servizio sospeso, errore HTTP, timeout): in caso di blocco/quota il servizio viene sospeso.
+    /// </summary>
+    /// <param name="descrizione">Testo da riportare a log (non deve contenere la chiave API).</param>
+    private static async Task<string> EseguiAsync(GeocodeProvider provider, HttpRequestMessage request, string descrizione)
+    {
+        if (provider.IsSospeso)
+            return null;
+
+        try
+        {
+            using (request)
+            using (var response = await provider.InviaAsync(Client, request).ConfigureAwait(false))
+            {
+                var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+                if (response.IsSuccessStatusCode)
+                    return body;
+
+                int statusCode = (int)response.StatusCode;
+                string estratto = body.Length > 500 ? body.Substring(0, 500) : body;
+
+                // 401/403 chiave non valida o bloccata, 402 quota OpenCage esaurita, 410 blocco Photon, 429 troppe richieste
+                if (statusCode == 401 || statusCode == 402 || statusCode == 403 || statusCode == 410 || statusCode == 429)
+                {
+                    provider.Sospendi(provider.PausaDopoBlocco);
+                    _log.Error(String.Format("{0} ha risposto HTTP {1} ({2}): servizio sospeso fino alle {3:dd/MM HH:mm}. Risposta: {4}",
+                        provider.Nome, statusCode, descrizione, DateTime.Now.Add(provider.PausaDopoBlocco), estratto));
+                }
+                else
+                {
+                    _log.Warn(String.Format("{0} ha risposto HTTP {1} ({2}). Risposta: {3}", provider.Nome, statusCode, descrizione, estratto));
+                }
+
+                return null;
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Warn(String.Format("{0}: chiamata fallita ({1}): {2}", provider.Nome, descrizione, ex.Message));
+            return null;
+        }
+    }
+
+    /// <summary>Segnala a log quando la quota giornaliera di OpenCage sta per esaurirsi.</summary>
+    private static void ControllaQuotaOpenCage(JsonElement root)
+    {
+        if (root.TryGetProperty("rate", out var rate) && rate.TryGetProperty("remaining", out var remaining))
+        {
+            int residue = remaining.GetInt32();
+            if (residue <= OpenCageSogliaAvviso && residue % 10 == 0)
+                _log.Warn(String.Format("OpenCage: restano {0} richieste nella quota giornaliera", residue));
+        }
+    }
+
     public async Task<Indirizzo> OttieniIndirizzoAsync(double lat, double lon)
     {
         var url = $"https://api.opencagedata.com/geocode/v1/json?q={lat}+{lon}&key={_apiKey}&language=it&no_annotations=1";
 
-        var response = await Client.GetAsync(url);
-        var content = await response.Content.ReadAsStringAsync();
+        var content = await EseguiAsync(OpenCage, new HttpRequestMessage(HttpMethod.Get, url), $"reverse {lat},{lon}");
 
-        if (!response.IsSuccessStatusCode)
+        if (content == null)
             return null;
 
         var doc = JsonDocument.Parse(content);
         var root = doc.RootElement;
+        ControllaQuotaOpenCage(root);
 
         if (!root.TryGetProperty("results", out var results) || results.GetArrayLength() == 0)
             return null;
@@ -108,14 +225,14 @@ public class ReverseGeocodeService
     private async Task<Location> TryGetLocationFromOpenCageAsync(string indirizzo, AddressSearchInfo addressInfo)
     {
         var url = $"https://api.opencagedata.com/geocode/v1/json?q={Uri.EscapeDataString(indirizzo)}&key={_apiKey}&language=it&limit=5&countrycode=it&no_annotations=1";
-        var response = await Client.GetAsync(url);
-        var json = await response.Content.ReadAsStringAsync();
+        var json = await EseguiAsync(OpenCage, new HttpRequestMessage(HttpMethod.Get, url), $"indirizzo '{indirizzo}'");
 
-        if (!response.IsSuccessStatusCode)
+        if (json == null)
             return null;
 
         var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
+        ControllaQuotaOpenCage(root);
 
         if (!root.TryGetProperty("results", out var results) || results.GetArrayLength() == 0)
             return null;
@@ -156,10 +273,9 @@ public class ReverseGeocodeService
         var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.UserAgent.ParseAdd("PowerWeb/1.0");
 
-        var response = await Client.SendAsync(request);
-        var json = await response.Content.ReadAsStringAsync();
+        var json = await EseguiAsync(Photon, request, $"indirizzo '{indirizzo}'");
 
-        if (!response.IsSuccessStatusCode)
+        if (json == null)
             return null;
 
         var doc = JsonDocument.Parse(json);

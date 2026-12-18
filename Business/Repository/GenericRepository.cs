@@ -12,6 +12,7 @@ using System.Data.Entity.Validation;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.Remoting.Contexts;
 using System.Text;
 using System.Transactions;
 
@@ -79,7 +80,32 @@ namespace Business.Repository
         /// <returns></returns>
         public virtual int SaveChanges()
         {
-            return _context.SaveChanges();
+            int i = 0;
+            try
+            {
+                 i = _context.SaveChanges();
+            }
+            catch (System.Data.Entity.Infrastructure.DbUpdateConcurrencyException ex)
+            {
+                foreach (var entry in ex.Entries)
+                {
+                    var tipo = entry.Entity.GetType().FullName;
+                    var stato = entry.State;
+
+                    // Metti un breakpoint qui e controlla tipo, stato ed entry.Entity.
+                    if (stato == System.Data.Entity.EntityState.Modified ||
+                        stato == System.Data.Entity.EntityState.Deleted)
+                    {
+                        var valoriDatabase = entry.GetDatabaseValues();
+
+                        // null: nessuna riga trovata con la chiave dell'entità.
+                        // Altrimenti confronta con entry.OriginalValues.
+                    }
+                }
+
+                throw;
+            }
+            return i;
         }
 
         public void Attach(TEntity entity)
@@ -458,7 +484,11 @@ namespace Business.Repository
                     return source.ToList().Where(Filter.Compile());
                 }
                 catch (Exception ex)
-                { }
+                {
+                    // l'errore viene comunque ingoiato (comportamento invariato) ma lasciato a log:
+                    // un timeout/deadlock qui fa sembrare che non ci siano dati
+                    Log.Error(String.Format("Find su {0} fallita, ritornata lista vuota: {1}", typeof(TEntity).Name, ex), ex);
+                }
             return new List<TEntity>();
         }
 

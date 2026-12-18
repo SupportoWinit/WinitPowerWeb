@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Data.Entity;
 using System.IO;
 using System.Linq;
+using System.Transactions;
 using Business.Repository;
 using log4net;
 
@@ -40,21 +42,51 @@ namespace PowerWeb.Api
                 // si procede all'elaborazione solamente se il file non esiete
                 if (!File.Exists(exclusiveAccessFilePath))
                 {
+                    // si parte da un context pulito: le entità già caricate in questa richiesta
+                    // (utente api, parametri, ...) non devono finire nei salvataggi dell'elaborate
+                    DetachAllTrackedEntities();
+
                     // calcolo delle registrazioni da processare in elaborazione prendendo tutto ciò che cade nel periodo passato come parametro
                     List<Domain.Reg> regs = RepoManager.RegRepo.Find(r => r.Registrazione_Data_Ora_Fis_Reg >= From && r.Registrazione_Data_Ora_Fis_Reg <= To, true).ToList();
 
                     // si procede ad elaborare solamente se sono presenti delle registrazioni
                     if (regs.Any())
                     {
+                        bool committed = false;
+
                         try
                         {
-                            Errors.AddRange(RepoManager.RegRepo.Elaborate(regs, From, To, true, true));
+                            // transazione unica attorno a tutto l'elaborate: i BeginWork/CommitWork interni (stesso isolamento,
+                            // TransactionScopeOption.Required) si agganciano a questa, quindi su DB resta tutto o niente.
+                            var options = new TransactionOptions
+                            {
+                                IsolationLevel = System.Transactions.IsolationLevel.RepeatableRead,
+                                Timeout = TransactionManager.MaximumTimeout
+                            };
+
+                            using (var scope = new TransactionScope(TransactionScopeOption.Required, options))
+                            {
+                                List<KeyValuePair<string, string>> elabErrors = RepoManager.RegRepo.Elaborate(regs, From, To, true, true);
+                                Errors.AddRange(elabErrors);
+
+                                // l'elaborate segnala con "RollbackWork" i passi falliti: in quel caso non si conferma nulla
+                                if (elabErrors.Any(err => err.Value == "RollbackWork"))
+                                    _log.Error("Elaborate schedulato con errori di scrittura: transazione annullata");
+                                else
+                                    scope.Complete();
+                            }
+
+                            committed = !Errors.Any(err => err.Value == "RollbackWork");
                         }
                         catch (Exception e)
                         {
                             _log.Error(String.Format("Errore elaborate schedulato con exception {0} ", e.Message));
                         }
-                        Errors.Add(new KeyValuePair<string, string>("Elaborate", "Elaborazione eseguita con successo"));
+
+                        if (committed)
+                            Errors.Add(new KeyValuePair<string, string>("Elaborate", "Elaborazione eseguita con successo"));
+                        else
+                            Errors.Add(new KeyValuePair<string, string>("Elaborate", "Elaborazione annullata: nessuna modifica salvata"));
 
                     }
                     else
@@ -75,6 +107,31 @@ namespace PowerWeb.Api
             }
 
             _log.Info("TERMINE ELABORAZIONE SCHEDULATA");
+        }
+
+        #endregion
+
+        #region Private Methods
+
+        /// <summary>
+        /// Stacca dal context condiviso della richiesta tutte le entità tracciate (anche quelle Unchanged).
+        /// </summary>
+        private static void DetachAllTrackedEntities()
+        {
+            DbContext context = RepoManager.RegRepo.Context;
+            bool autoDetect = context.Configuration.AutoDetectChangesEnabled;
+
+            try
+            {
+                context.Configuration.AutoDetectChangesEnabled = false;
+
+                foreach (var entry in context.ChangeTracker.Entries().ToList())
+                    entry.State = EntityState.Detached;
+            }
+            finally
+            {
+                context.Configuration.AutoDetectChangesEnabled = autoDetect;
+            }
         }
 
         #endregion

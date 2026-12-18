@@ -1,17 +1,18 @@
-﻿using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Threading;
-using System.Web;
-using System.Web.Http;
-using Business;
+﻿using Business;
 using Business.ExternalImport;
 using Business.Profile;
 using Business.Repository;
 using Common;
 using Domain;
 using log4net;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Transactions;
+using System.Web;
+using System.Web.Http;
 using Westwind.Utilities.Extensions;
 
 namespace PowerWeb.Api
@@ -97,7 +98,7 @@ namespace PowerWeb.Api
                                 string backupFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Common.Properties.Settings.Default.Files_Input_Backup_Path.Replace("~", "").ReplaceFirst("\\", ""));
 
                                 // backup dei files processati
-                                BusinessService.BackupProcessedFiles(filesToImportList, backupFolder);
+                                //BusinessService.BackupProcessedFiles(filesToImportList, backupFolder);
 
                                 // se si sono verificati degli errori allora si creano le registrazioni sospese
                                 if (importErrors.Count > 0)
@@ -116,7 +117,43 @@ namespace PowerWeb.Api
 
                                 _log.Info(String.Format("Trovate {0} regs.", toElaborateRegs.Count));
 
-                                elabErrors.AddRange(RepoManager.RegRepo.Elaborate(toElaborateRegs, fromChunk, toChunk, true, true, _elaborateUserId, _elaborateDateTime, application: ApplicationMessageEnum.Elaborate));
+                                //elabErrors.AddRange(RepoManager.RegRepo.Elaborate(toElaborateRegs, fromChunk, toChunk, true, true, _elaborateUserId, _elaborateDateTime, application: ApplicationMessageEnum.Elaborate));
+
+                                bool committed = false;
+
+                                try
+                                {
+                                    // transazione unica attorno a tutto l'elaborate: i BeginWork/CommitWork interni (stesso isolamento,
+                                    // TransactionScopeOption.Required) si agganciano a questa, quindi su DB resta tutto o niente.
+                                    var options = new TransactionOptions
+                                    {
+                                        IsolationLevel = System.Transactions.IsolationLevel.RepeatableRead,
+                                        Timeout = TransactionManager.MaximumTimeout
+                                    };
+
+                                    using (var scope = new TransactionScope(TransactionScopeOption.Required, options))
+                                    {
+                                        elabErrors = RepoManager.RegRepo.Elaborate(toElaborateRegs, From, To, false, true);
+                                        Errors.AddRange(elabErrors);
+
+                                        // l'elaborate segnala con "RollbackWork" i passi falliti: in quel caso non si conferma nulla
+                                        if (elabErrors.Any(err => err.Value == "RollbackWork"))
+                                            _log.Error("Import schedulato con errori di scrittura: transazione annullata");
+                                        else
+                                            scope.Complete();
+                                    }
+
+                                    committed = !Errors.Any(err => err.Value == "RollbackWork");
+                                }
+                                catch (Exception e)
+                                {
+                                    _log.Error(String.Format("Errore import schedulato con exception {0} ", e.Message));
+                                }
+
+                                if (committed)
+                                    Errors.Add(new KeyValuePair<string, string>("Import", "Importazione eseguita con successo"));
+                                else
+                                    Errors.Add(new KeyValuePair<string, string>("Import", "Importazione annullata: nessuna modifica salvata"));
                             }
                             else // altrimenti si segnala l'informazione
                                 Errors.Add(new KeyValuePair<string, string>("Import", "Nessuna timbratura da importare"));

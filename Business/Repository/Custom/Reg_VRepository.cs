@@ -1967,6 +1967,7 @@ namespace Business.Repository.Custom
                                             }
                                             catch (Exception e)
                                             {
+                                                _log.Warn(String.Format("Rounding saltato per Reg_V (RegE: {0}, RegU: {1}, Col: {2}, Cant: {3}, Data: {4}): {5} - {6}", currentRegV.RegE, currentRegV.RegU, currentRegV.Col_Id, currentRegV.Cant_Id, currentRegV.Data_Ora_Fis_E, e.GetType().Name, e.Message));
                                             }
                                         }
                                         if (currentCol.Metodo_Arrotondamento_Col == 1 || currentCant.Metodo_Arrotondamento_Can == 1) {
@@ -6551,14 +6552,41 @@ namespace Business.Repository.Custom
                     if (regvTrips.Count > 0)
                     //nel caso in cui c'erano Registrazioni Viaggi da Cancellare Le Cancella
                     {
+                        List<Reg> toDelete = new List<Reg>();
                         try
                         {
-                            var toDelete = RepoManager.RegRepo.DbSet.Where(r => r.Registrazione_Tipo_Reg == (int)RegTypeEnum.Trip && (r.Registrazione_Data_Ora_Fis_Reg >= from && r.Registrazione_Data_Ora_Fis_Reg <= to)).ToList();
-                            RepoManager.RegRepo.Delete(toDelete, true);
+                            // si cancellano solo i viaggi dei collaboratori elaborati, perche' vengono ricreati solo i loro
+                            toDelete = RepoManager.RegRepo.DbSet.Where(r => r.Registrazione_Tipo_Reg == (int)RegTypeEnum.Trip && colIds.Contains(r.Col_Id) && (r.Registrazione_Data_Ora_Fis_Reg >= from && r.Registrazione_Data_Ora_Fis_Reg <= to)).ToList();
+
+                            if (toDelete.Any())
+                            {
+                                // prima di cancellare si tolgono tutti i riferimenti (FK_Reg_Reg su RiferimentoRRN_Reg) verso i viaggi da cancellare:
+                                // - la RegU del viaggio punta alla RegE e la Delete salva a blocchi (CHUNK_SIZE), quindi possono finire in blocchi diversi
+                                // - la RegU di un viaggio a cavallo di "to" non rientra nel filtro per data ma referenzia comunque la RegE
+                                var tripIds = toDelete.Select(t => t.Reg_Id).ToList();
+                                var referencingRegs = RepoManager.RegRepo.DbSet.Where(r => r.RiferimentoRRN_Reg.HasValue && tripIds.Contains(r.RiferimentoRRN_Reg.Value)).ToList();
+
+                                if (referencingRegs.Any())
+                                {
+                                    referencingRegs.ForEach(r => r.RiferimentoRRN_Reg = null);
+                                    RepoManager.RegRepo.SaveChanges();
+                                }
+
+                                RepoManager.RegRepo.Delete(toDelete, true);
+                            }
                         }
                         catch (Exception ex)
                         {
-                            _log.ErrorFormat("Errori durante la cancellazione dei viaggi : {0}", ex.Message);
+                            _log.ErrorFormat("Errori durante la cancellazione dei viaggi : {0}", ex);
+
+                            // i viaggi non cancellati restano marcati come Deleted nel contesto: si staccano,
+                            // altrimenti il successivo SaveChanges dell'elaborazione rilancerebbe lo stesso errore
+                            foreach (var trip in toDelete)
+                            {
+                                var entry = RepoManager.RegRepo.Context.Entry(trip);
+                                if (entry.State == System.Data.Entity.EntityState.Deleted)
+                                    entry.State = System.Data.Entity.EntityState.Detached;
+                            }
                         }
                         //procede a cancellare tutte le precedenti Registrazioni di VIAGGI che rientrano nei limiti di data ricevuti
 
@@ -7491,8 +7519,6 @@ namespace Business.Repository.Custom
                                         {
                                             var service = new CalcoloPercorsoService();
                                             var result = Task.Run(() => service.CalcolaPercorsoAsync(newStartRequest.Latitude, newStartRequest.Longitude, newEndRequest.Latitude, newEndRequest.Longitude)).Result;
-                                            //Calcolo rotta tra i due punti
-                                            Route routeResult = BusinessService.GetRoute(new Coordinate[] { newStartRequest, newEndRequest });
 
                                             if (result.DistanzaKm >= 0)
                                             //Se è riuscito a Calcolare con BING i KM e la Durata del Viaggio allora crea il REcord della TAB_DISTANZA con Tipo = "G"
@@ -7619,7 +7645,7 @@ namespace Business.Repository.Custom
                                                     {
                                                         try
                                                         {
-                                                             RepoManager.Tab_DistRepo.Add(distRow, false);
+                                                             if (!result.Stimato) InserisciTab_Dist(distRow);
                                                         }
                                                         catch (Exception ex)
                                                         {
@@ -7788,7 +7814,7 @@ namespace Business.Repository.Custom
                 RepoManager.Tab_DistRepo.SaveChanges();
             }
             catch (Exception e) 
-            { }
+            { _log.Error("SaveChanges del context condiviso fallito durante l'elaborazione dei viaggi", e); }
             
 
             #region Gestione Viaggi Inizio/Fine Giornata
@@ -7820,7 +7846,7 @@ namespace Business.Repository.Custom
             if (RepoManager.ParamRepo.GetCustomizationFromEnum(CustomizationEnum.GiornoPassaggi) == 1)
             {
                 List<Trip> tmpTrips = new List<Trip>();
-                if (tripList.Count > 0) 
+                if (tripList.Count > 1) 
                 {
                     tmpTrips.Add(tripList.ElementAt(0));
                     tmpTrips.Add(tripList.ElementAt(tripList.Count() - 1));
@@ -7952,6 +7978,23 @@ namespace Business.Repository.Custom
             }
 
             return distRow;
+        }
+
+        /// <summary>
+        /// Inserisce subito a database un nuovo record della tabella distanze, senza passare dal context condiviso:
+        /// cosi' il salvataggio non dipende da altre entita' tracciate (un errore su una Reg non fa perdere la distanza)
+        /// e il record e' subito visibile alle ricerche successive della stessa elaborazione (niente doppioni).
+        /// </summary>
+        private void InserisciTab_Dist(Tab_Dist distRow)
+        {
+            try
+            {
+                RepoManager.Tab_DistRepo.Context.BulkInsert(new List<Tab_Dist> { distRow });
+            }
+            catch (Exception ex)
+            {
+                _log.Error(String.Format("Inserimento in tabella distanze fallito (partenza: {0}, arrivo: {1}, km: {2}, minuti: {3})", distRow.Partenza_Tab_Dist, distRow.Arrivo_Tab_Dist, distRow.KM_Tab_Dist, distRow.Minuti_Tab_Dist), ex);
+            }
         }
 
         private Tab_Dist FindValidTab_Dist(Cant currentCant, Col currentCol, bool isRegU, int? elaborateUserId, DateTime? elaborateDateTime, ApplicationMessageEnum application)
@@ -8152,8 +8195,6 @@ namespace Business.Repository.Custom
                                     
                                     var service = new CalcoloPercorsoService();
                                     var result = Task.Run(() => service.CalcolaPercorsoAsync(newStartRequest.Latitude, newStartRequest.Longitude, newEndRequest.Latitude, newEndRequest.Longitude)).Result;
-                                    // calcolo del percorso tra partenza e arrivo da Bing
-                                    Route routeResult = BusinessService.GetRoute(new Coordinate[] { newStartRequest, newEndRequest });
 
 
                                     // se bing è riuscito a calcolare i Km e la durate del viaggio allora si crea il corrispettivo record nella tabella distanze con tipo "G"
@@ -8170,7 +8211,7 @@ namespace Business.Repository.Custom
 
                                         var errorTabDistRepo = RepoManager.Tab_DistRepo.Check(distRow, true);
                                         if (!errorTabDistRepo.Any())
-                                            RepoManager.Tab_DistRepo.Add(distRow, true);
+                                            { if (!result.Stimato) InserisciTab_Dist(distRow); }
                                         else
                                         {
                                             BusinessService.ElaborateTripsHasErrors[PowerWebContext.Current.User] = true;
@@ -8447,11 +8488,9 @@ namespace Business.Repository.Custom
                                 {
                                     var service = new CalcoloPercorsoService();
                                     var result = Task.Run(() => service.CalcolaPercorsoAsync(startGeocodeResult.Latitude, startGeocodeResult.Longitude, endGeocodeResult.Latitude, endGeocodeResult.Longitude)).Result;
-                                    // calcolo del percorso tra partenza e arrivo da Bing
-                                    Route routeResult = BusinessService.GetRoute(new Coordinate[] { startGeocodeResult, endGeocodeResult });
 
-                                    // se bing è riuscito a calcolare i Km e la durate del viaggio allora si crea il corrispettivo record nella tabella distanze con tipo "G"
-                                    if (routeResult != null)
+                                    // se OpenRouteService ha calcolato km e durata (valori non stimati) si crea il record nella tabella distanze con tipo "G"
+                                    if (!result.Stimato)
                                     {
 
                                         distRow = new Tab_Dist()
@@ -8459,13 +8498,13 @@ namespace Business.Repository.Custom
                                             Partenza_Tab_Dist = string.Format("{0}|{1}|{2}", sedeCant.Luogo_Can, sedeCant.Indirizzo_Can, sedeCant.Cap_Can),
                                             Arrivo_Tab_Dist = string.Format("{0}|{1}|{2}", cant.Luogo_Can, cant.Indirizzo_Can, cant.Cap_Can),
                                             Tab_Decod_Id = tdCant.Tab_Decod_Id,
-                                            KM_Tab_Dist = (decimal)0,//(decimal)result.DistanzaKm,
-                                            Minuti_Tab_Dist = 0,//Convert.ToInt32(result.DurataMinuti),
+                                            KM_Tab_Dist = (decimal)result.DistanzaKm,
+                                            Minuti_Tab_Dist = Convert.ToInt32(result.DurataMinuti),
                                         };
 
                                         var errorTabDistRepo = RepoManager.Tab_DistRepo.Check(distRow, true);
                                         if (!errorTabDistRepo.Any())
-                                            RepoManager.Tab_DistRepo.Add(distRow, true);
+                                            InserisciTab_Dist(distRow);
                                         else
                                         {
                                             BusinessService.ElaborateTripsHasErrors[PowerWebContext.Current.User] = true;
@@ -8825,10 +8864,8 @@ namespace Business.Repository.Custom
                             var result = Task.Run(() => service.CalcolaPercorsoAsync(newStartRequest.Latitude, newStartRequest.Longitude, newEndRequest.Latitude, newEndRequest.Longitude)).Result;
 
                             //var result = Task.Run(() => service.CalcolaPercorsoAsync(startGeocodeResult.Latitude, startGeocodeResult.Longitude, endGeocodeResult.Latitude, endGeocodeResult.Longitude)).Result;
-                            //Calcolo rotta tra i due punti
-                            Route routeResult = BusinessService.GetRoute(new Coordinate[] { newStartRequest, newEndRequest });
 
-                            if (result.DistanzaKm > 0)
+                            if (result.DistanzaKm >= 0)
                             //Se è riuscito a Calcolare con BING i KM e la Durata del Viaggio allora crea il REcord della TAB_DISTANZA con Tipo = "G"
                             {
 
@@ -8896,7 +8933,7 @@ namespace Business.Repository.Custom
                                     {
                                         try
                                         {
-                                            RepoManager.Tab_DistRepo.Add(distRow, true);
+                                            if (!result.Stimato) InserisciTab_Dist(distRow);
                                         }
                                         catch (Exception ex)
                                         {

@@ -587,7 +587,11 @@ namespace PowerWeb.Modules
             var clienteIdPropertyName = CommonService.GetPropertyName(() => _cantStub.Cli_Id);
             var descrizioneCantierePropertyName = CommonService.GetPropertyName(() => _cantStub.Descrizione_Can);
             string interventoValueOld = (string)e.NewValues[tipoInterventoPropertyName];
-            int cliIdValueOld = (int)e.NewValues[clienteIdPropertyName];
+            int? cliIdValueOld = null;
+            if (e.NewValues[clienteIdPropertyName] != null) 
+            {
+                cliIdValueOld = (int)e.NewValues[clienteIdPropertyName];
+            }
 
             PowerWebService.FillEntityProperties(currentCant, e.NewValues);
             RepoManager.CantRepo.SetEntityBeforeAddOrUpdate(currentCant);
@@ -608,40 +612,45 @@ namespace PowerWeb.Modules
                 string descrizioneCantiereValue = (string)e.NewValues[descrizioneCantierePropertyName]; 
                 if (interventoValueOld != null && cliIdValueOld != null)
                 {
-                    string[] split = descrizioneCantiereValue.Split('-');
-                    Tab_Decod sottoAtt = RepoManager.Tab_DecodRepo.FirstOrDefault(t => t.Nome_Tab == "TIPO_INTERVENTO" && t.Chiave_Tab == interventoValueOld);
-                    Tab_Decod att = RepoManager.Tab_DecodRepo.FirstOrDefault(t => t.Nome_Tab == "ATTIVITA" && t.Decodifica_Tab == sottoAtt.Campo1_Tab);
-                    if (sottoAtt != null)
+                    string interventoValueNew = (string)e.OldValues[tipoInterventoPropertyName];
+                    int cliIdValueNew = (int)e.OldValues[clienteIdPropertyName];
+                    if (interventoValueNew != interventoValueOld && cliIdValueNew != cliIdValueOld) 
                     {
-                        string[] codiceSottoAtt = sottoAtt.Chiave_Tab.Split('-');
-                        Cli cliente = RepoManager.CliRepo.FirstOrDefault(c => c.Cli_Id == cliIdValueOld);
-                        string codiceCantiere = cliente.Codice_Cliente + "-" + att.Chiave_Tab + "-" + codiceSottoAtt[1];
-                        string tmpCos = codiceCantiere.Replace(" ", "");
-                        codiceCantiere = tmpCos + "_001";
-                        codiceCantiere = CommonService.CompletaASinistra(codiceCantiere, 20);
-                        List<Cant> exist = RepoManager.CantRepo.Find(c => c.Codice_Cantiere == codiceCantiere).ToList();
-                        if (exist.Count > 0)
+                        string[] split = descrizioneCantiereValue.Split('-');
+                        Tab_Decod sottoAtt = RepoManager.Tab_DecodRepo.FirstOrDefault(t => t.Nome_Tab == "TIPO_INTERVENTO" && t.Chiave_Tab == interventoValueOld);
+                        Tab_Decod att = RepoManager.Tab_DecodRepo.FirstOrDefault(t => t.Nome_Tab == "ATTIVITA" && t.Decodifica_Tab == sottoAtt.Campo1_Tab);
+                        if (sottoAtt != null)
                         {
-                            bool newCant = false;
-                            int endCod = 2;
-                            while (!newCant)
+                            string[] codiceSottoAtt = sottoAtt.Chiave_Tab.Split('-');
+                            Cli cliente = RepoManager.CliRepo.FirstOrDefault(c => c.Cli_Id == cliIdValueOld);
+                            string codiceCantiere = cliente.Codice_Cliente + "-" + att.Chiave_Tab + "-" + codiceSottoAtt[1];
+                            string tmpCos = codiceCantiere.Replace(" ", "");
+                            codiceCantiere = tmpCos + "_001";
+                            codiceCantiere = CommonService.CompletaASinistra(codiceCantiere, 20);
+                            List<Cant> exist = RepoManager.CantRepo.Find(c => c.Codice_Cantiere == codiceCantiere).ToList();
+                            if (exist.Count > 0)
                             {
-                                tmpCos = codiceCantiere.Replace(" ", "");
-                                string[] cod = tmpCos.Split('_');
-                                codiceCantiere = cod[0] + "_00" + endCod;
-                                codiceCantiere = CommonService.CompletaASinistra(codiceCantiere, 20);
-                                exist = RepoManager.CantRepo.Find(c => c.Codice_Cantiere == codiceCantiere).ToList();
-                                if (exist.Count == 0)
+                                bool newCant = false;
+                                int endCod = 2;
+                                while (!newCant)
                                 {
-                                    newCant = true;
-                                }
-                                else
-                                {
-                                    endCod++;
+                                    tmpCos = codiceCantiere.Replace(" ", "");
+                                    string[] cod = tmpCos.Split('_');
+                                    codiceCantiere = cod[0] + "_00" + endCod;
+                                    codiceCantiere = CommonService.CompletaASinistra(codiceCantiere, 20);
+                                    exist = RepoManager.CantRepo.Find(c => c.Codice_Cantiere == codiceCantiere).ToList();
+                                    if (exist.Count == 0)
+                                    {
+                                        newCant = true;
+                                    }
+                                    else
+                                    {
+                                        endCod++;
+                                    }
                                 }
                             }
+                            currentCant.Codice_Cantiere = codiceCantiere;
                         }
-                        currentCant.Codice_Cantiere = codiceCantiere;
                     }
                 }
             }
@@ -876,10 +885,17 @@ namespace PowerWeb.Modules
                 if (e.NewValues[tipoInterventoPropertyName] != null)
                 {
                     string interventoValue = (string)e.NewValues[tipoInterventoPropertyName];
-                    Tab_Decod tIntervento = RepoManager.Tab_DecodRepo.First(td => td.Chiave_Tab == interventoValue && td.Nome_Tab == "TIPO_INTERVENTO");
-                    if (tIntervento != null)
+                    try
                     {
-                        sendMail = true;
+                        Tab_Decod tIntervento = RepoManager.Tab_DecodRepo.First(td => td.Chiave_Tab == interventoValue && td.Nome_Tab == "TIPO_INTERVENTO");
+                        if (tIntervento != null)
+                        {
+                            sendMail = true;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _log.Error(String.Format("Errore durante l'invio della mail di conferma modifica cantiere (Row-Updating) {0}", ex.Message));
                     }
                 }
             

@@ -497,7 +497,7 @@ namespace Exports.ExportExcelCustom.ExportSpecialized
                     var minuti = justification.DaysHours[day.Day];
                     string valueToPrint = FromTotalMinutesToFormattedType((int)minuti.Item1);
 
-                    if (minuti.Item1 > 0)
+                    if (minuti.Item1 != 0)
                     {
                         RangeSetBorders(worksheetIndex, columnIndex + day.Day, rowIndex, columnIndex + day.Day, rowIndex, borderColor, borderStyle, borderColor, borderStyle, borderColor, borderStyle, borderColor, borderStyle);
                         CellInsertValue(worksheetIndex, columnIndex + day.Day, rowIndex, valueToPrint, ExcelInsertTypeEnum.Content);

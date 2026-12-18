@@ -891,7 +891,7 @@ namespace Business.Repository.Custom
                         if (RepoManager.ParamRepo.GetCustomizationFromEnum(CustomizationEnum.GiornoPassaggi) == 1) 
                         {
                             int cantId = Int32.Parse(RepoManager.ParamRepo.GetCustomizationParamFromEnum(CustomizationEnum.GiornoPassaggi, "CantSede"));
-                            var regsByCol = regs.Where(r => r.Registrazione_Stato_Reg == 0).GroupBy(r => r.Col_Id).ToList();
+                            var regsByCol = regs/*.Where(r => r.Registrazione_Stato_Reg == 0)*/.GroupBy(r => r.Col_Id).ToList();
                             Tab_Decod trasferta = RepoManager.Tab_DecodRepo.FirstOrDefault(td => td.Chiave_Tab == "TRA" && td.Nome_Tab == "MOTIVAZIONI");
                             List<Reg> regtoElaborate = new List<Reg>();
                             foreach (var colRegs in regsByCol) 
@@ -975,7 +975,7 @@ namespace Business.Repository.Custom
                                     BeginWork();
 
                                     // aggiornamento delle registrazione e cancellazione dei viaggi
-                                    UpdateDataAndDeleteTrips(allRegs);
+                                    //UpdateDataAndDeleteTrips(regs);
 
                                     // sono rilette le registrazioni per interecettare eventuali modifiche di arrotondamento 
                                     // o altro interevenute precedentemente
@@ -987,7 +987,7 @@ namespace Business.Repository.Custom
 
                                         _log.Info("Inizio elaborazione viaggi");
 
-                                        errors.AddRange(RepoManager.Reg_VRepo.ElaborateTrips(regVs));
+                                        //errors.AddRange(RepoManager.Reg_VRepo.ElaborateTrips(regVs));
 
                                         _log.Info("Elaborazione viaggi terminata");
                                     }
@@ -1266,11 +1266,25 @@ namespace Business.Repository.Custom
             if (/*RepoManager.ParamRepo.ParametersRow.Flag_Calcolo_Viaggi &&*/ RepoManager.ParamRepo.ParametersRow.Abilita_Viaggi)
             {
                 // se ci sono dei viaggi da cancellare, procedo alla loro eliminazione
-                IEnumerable<Reg> tripsToDelete = regs.Where(reg => reg.Registrazione_Tipo_Reg == (int)RegTypeEnum.Trip).ToList();
+                List<Reg> tripsToDelete = regs.Where(reg => reg.Registrazione_Tipo_Reg == (int)RegTypeEnum.Trip).ToList();
                 if (tripsToDelete.Any())
                 {
                     _log.Info("Inizio cancellazione viaggi.");
 
+                    // si tolgono i riferimenti verso i viaggi da cancellare (FK_Reg_Reg su RiferimentoRRN_Reg)
+                    // per evitare errori di integrità referenziale
+                    var tripIds = tripsToDelete.Select(t => t.Reg_Id).ToList();
+
+                    // registrazioni a database (anche fuori intervallo o non viaggi) che puntano ai viaggi da cancellare
+                    var referencingRegs = Find(r => r.RiferimentoRRN_Reg.HasValue && tripIds.Contains(r.RiferimentoRRN_Reg.Value))
+                        .Where(r => !tripIds.Contains(r.Reg_Id))
+                        .ToList();
+                    referencingRegs.ForEach(r => r.RiferimentoRRN_Reg = null);
+
+                    // si sganciano anche i viaggi tra loro, così i batch della BulkDelete non vanno in conflitto
+                    tripsToDelete.ForEach(t => t.RiferimentoRRN_Reg = null);
+
+                    RepoManager.RegRepo.Context.BulkUpdate(referencingRegs.Concat(tripsToDelete).ToList());
                     RepoManager.RegRepo.Context.BulkDelete(tripsToDelete);
 
                     BusinessService.ElaborateStatusDictionary[PowerWebContext.Current.User] = new KeyValuePair<double, string>(20, String.Format("Cancellazione dei {0} viaggi terminata", tripsToDelete.Count()));
@@ -4409,14 +4423,17 @@ namespace Business.Repository.Custom
             {
                 foreach (Reg reg in regPassaggi)
                 {
-                    Reg tmpReg = RepoManager.RegRepo.SingleOrDefault(r => r.Reg_Id == reg.Reg_Id);
-                    var tmpList = regs.ToList();
-                    tmpList.Remove(tmpReg);
-                    tmpReg.Registrazione_Tipo_Reg = 1;
-                    tmpReg.Registrazione_Stato_Reg = 1;
-                    tmpList.Add(tmpReg);
-                    regs = tmpList.ToList();
-                    regsToUpdate.Add(tmpReg);
+                    if (reg.Registrazione_Stato_Reg == 0) 
+                    {
+                        Reg tmpReg = RepoManager.RegRepo.SingleOrDefault(r => r.Reg_Id == reg.Reg_Id);
+                        var tmpList = regs.ToList();
+                        tmpList.Remove(tmpReg);
+                        tmpReg.Registrazione_Tipo_Reg = 1;
+                        tmpReg.Registrazione_Stato_Reg = 1;
+                        tmpList.Add(tmpReg);
+                        regs = tmpList.ToList();
+                        regsToUpdate.Add(tmpReg);
+                    }
                 }
                 // se al termine del ciclo sono state generate delle rettifiche allora si procede alla loro scrittura nel database
                 if (regsToUpdate.Any())

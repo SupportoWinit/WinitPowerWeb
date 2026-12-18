@@ -118,7 +118,7 @@ namespace Exports.ExportExcelCustom.ExportSpecialized
                         {
                             //se la giornata non è stata in sede faccio il calcolo
                             List<Reg_V> orderedRegs = regs.OrderBy(r => r.Data_Ora_Fis_E).ToList();
-                            if (orderedRegs.Count >= 4) 
+                            if (orderedRegs.Count >= 2) 
                             {
                                 if (orderedRegs.First().Registrazione_Tipo_Reg == 1)
                                 {
@@ -130,13 +130,16 @@ namespace Exports.ExportExcelCustom.ExportSpecialized
                                 }
                             }
                             TimeSpan durataTime = default(TimeSpan);
-                            if (orderedRegs.Last().Data_Ora_Fis_U == null)
+                            if (orderedRegs.Count > 0) 
                             {
-                                durataTime = orderedRegs.Last().Data_Ora_Fis_E - orderedRegs.First().Data_Ora_Fis_E;
-                            }
-                            else 
-                            {
-                                durataTime = orderedRegs.Last().Data_Ora_Fis_U.Value - orderedRegs.First().Data_Ora_Fis_E;
+                                if (orderedRegs.Last().Data_Ora_Fis_U == null)
+                                {
+                                    durataTime = orderedRegs.Last().Data_Ora_Fis_E - orderedRegs.First().Data_Ora_Fis_E;
+                                }
+                                else
+                                {
+                                    durataTime = orderedRegs.Last().Data_Ora_Fis_U.Value - orderedRegs.First().Data_Ora_Fis_E;
+                                }
                             }
                             double durataArrot = 0;
                             durataTime = durataTime + TimeSpan.FromMinutes((double)tripColRegs.Where(r => r.Data_Reg == regs.Key).Sum(r => r.Durata_Fis));
@@ -465,12 +468,12 @@ namespace Exports.ExportExcelCustom.ExportSpecialized
                     var minuti = justification.DaysHours[day.Day];
                     string valueToPrint = FromTotalMinutesToFormattedType((int)minuti.Item1);
 
-                    if (minuti.Item1 > 0)
+                    if (minuti.Item1 != 0)
                     {
                         RangeSetBorders(worksheetIndex, columnIndex + day.Day, rowIndex, columnIndex + day.Day, rowIndex, borderColor, borderStyle, borderColor, borderStyle, borderColor, borderStyle, borderColor, borderStyle);
                         CellInsertValue(worksheetIndex, columnIndex + day.Day, rowIndex, valueToPrint, ExcelInsertTypeEnum.Content);
                     }
-                    else 
+                    else
                     {
                         RangeSetBorders(worksheetIndex, columnIndex + day.Day, rowIndex, columnIndex + day.Day, rowIndex, borderColor, borderStyle, borderColor, borderStyle, borderColor, borderStyle, borderColor, borderStyle);
                         CellInsertValue(worksheetIndex, columnIndex + day.Day, rowIndex, "-", ExcelInsertTypeEnum.Content);
