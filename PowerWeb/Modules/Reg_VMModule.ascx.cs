@@ -584,17 +584,23 @@ namespace PowerWeb.Modules
             Reg_V newRegV = RepoManager.Reg_VRepo.Init();
             if (noteReg != "")
             {
-                Reg currentRegE = RepoManager.RegRepo.FirstOrDefault(r => r.Reg_Id == regE);
-                if (currentRegE != null) 
+                // la nota viene scritta su un contesto isolato: il SaveChanges del contesto condiviso salvava anche
+                // qualunque altra registrazione modificata in memoria nella request
+                if (regE != 0)
                 {
-                    currentRegE.Note_Reg = noteReg;
                     try
                     {
-                        RepoManager.RegRepo.Update(currentRegE);
-                        RepoManager.RegRepo.SaveChanges();
+                        IsolatedContext.Run(context =>
+                        {
+                            Reg currentRegE = context.Reg.FirstOrDefault(r => r.Reg_Id == regE);
+                            if (currentRegE != null)
+                                currentRegE.Note_Reg = noteReg;
+                        });
                     }
-                    catch (Exception e) { }   
-                    
+                    catch (Exception e)
+                    {
+                        _log.Error(String.Format("Errore durante il salvataggio della nota della registrazione {0}", regE), e);
+                    }
                 }
                 newRegV.Note_Reg = noteReg;
                
@@ -2134,7 +2140,9 @@ namespace PowerWeb.Modules
                                 newRegE.Registrazione_Long_Orig = oldRegE.Registrazione_Long_Orig;
                             }
                             _log.Info("Inserimento Note");
-                            newRegE.Note_Reg = oldRegE.Note_Reg;
+                            // la nota modificata in griglia (prima arrivava da oldRegE solo perche' initReg_V l'aveva
+                            // appena salvata sulla stessa istanza tracciata del contesto condiviso)
+                            newRegE.Note_Reg = regv.Note_Reg;
 
                             // se è stato modificato il cantiere della registrazione allora si svuota anche la matricola unità fissa
                             RepoManager.RegRepo.ManageCantColChangesBeforeUpdate(newRegE, oldRegE);

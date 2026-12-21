@@ -9208,13 +9208,14 @@ namespace Business.Repository.Custom
                     {
                         try
                         {
-                            RepoManager.CantRepo.Add(newCant, true);
-                            gpsCantId = newCant.Cant_Id;
+                            // contesto isolato: Add(newCant, true) salvava l'intero contesto condiviso, comprese le
+                            // registrazioni modificate in memoria durante l'elaborazione (es. AssociatePruFru)
+                            gpsCantId = RepoManager.CantRepo.AddIsolated(newCant);
 
                         }
                         catch (Exception ex)
                         {
-                            _log.Error("Errore durante l'inserimento di un nuovo cantiere generato tramite GPS");
+                            _log.Error("Errore durante l'inserimento di un nuovo cantiere generato tramite GPS", ex);
                         }
 
 

@@ -744,8 +744,8 @@ namespace Business
 
                     if (!String.IsNullOrEmpty(licence))
                     {
-                        paramsRow.ActivationDate = licence;
-                        RepoManager.ParamRepo.SaveChanges();
+                        // salvataggio su contesto isolato (non salva le registrazioni eventualmente modificate nella request)
+                        RepoManager.ParamRepo.UpdateIsolated(p => p.ActivationDate = licence);
                     }
                     else
                     {
@@ -850,10 +850,15 @@ namespace Business
                 byte[] expDateBytes = BitConverter.GetBytes(expDate.Ticks);
                 byte[] connDateBytes = BitConverter.GetBytes(DateTime.UtcNow.Date.Ticks);
 
-                paramsRow.PublicKey = RSACSP.ToXmlString(false);
-                paramsRow.ActivationDate = Convert.ToBase64String(RSACSP.Encrypt(expDateBytes, false));
+                string publicKey = RSACSP.ToXmlString(false);
+                string activationDate = Convert.ToBase64String(RSACSP.Encrypt(expDateBytes, false));
 
-                RepoManager.ParamRepo.SaveChanges();
+                // salvataggio su contesto isolato (non salva le registrazioni eventualmente modificate nella request)
+                RepoManager.ParamRepo.UpdateIsolated(p =>
+                {
+                    p.PublicKey = publicKey;
+                    p.ActivationDate = activationDate;
+                });
 
                 try
                 {

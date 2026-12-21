@@ -176,10 +176,9 @@ namespace PowerWeb.Modules
             //empty ParametersRow to get refresh next time
             PowerWebContext.SetToSession<Param>("General_ParametersRow", null);
 
-            Param currentParam = RepoManager.ParamRepo.ParametersRow;
-            PowerWebService.FillEntityProperties(currentParam, e.NewValues);           
+            // salvataggio su contesto isolato (non salva le registrazioni eventualmente modificate nella request)
+            RepoManager.ParamRepo.UpdateIsolated(p => PowerWebService.FillEntityProperties(p, e.NewValues));
             //RepoManager.ParamRepo.SetEntityBeforeAddOrUpdate(currentParam);
-            RepoManager.ParamRepo.SaveChanges();
 
             //empty ParametersRow to get refresh next time
             PowerWebContext.SetToSession<Param>("General_ParametersRow", null);
@@ -279,9 +278,8 @@ namespace PowerWeb.Modules
                     RepoManager.Reg_VRepo.ElaborateBlockDate(cols, from, to, isBackward);
                 }
                 //AGgiorna in PARAM la DATA BLOCCO con la Nuova Data Inserita z Video
-                var paramRow = RepoManager.ParamRepo.First();
-                paramRow.Data_Blocco_Reg = newDate.AddDays(-1);
-                RepoManager.ParamRepo.SaveChanges();
+                // salvataggio su contesto isolato (non salva le registrazioni eventualmente modificate nella request)
+                RepoManager.ParamRepo.UpdateIsolated(p => p.Data_Blocco_Reg = newDate.AddDays(-1));
                 RepoManager.ParamRepo.ResetParametersRow();
 
                 //All fine Ripulisce ImportDataStatusDictionary
@@ -379,9 +377,8 @@ namespace PowerWeb.Modules
                 if (RepoManager.RegRepo.StoreOrRestoreRegs(from, to, isBackward))
                 {
                     // aggiorno la data di archiviazione sulla param
-                    var paramRow = RepoManager.ParamRepo.First();
-                    paramRow.Data_Stored_Reg = newDate;
-                    RepoManager.ParamRepo.SaveChanges();
+                    // salvataggio su contesto isolato (non salva le registrazioni eventualmente modificate nella request)
+                    RepoManager.ParamRepo.UpdateIsolated(p => p.Data_Stored_Reg = newDate);
                     RepoManager.ParamRepo.ResetParametersRow();
 
                     //All fine Ripulisce ImportDataStatusDictionary

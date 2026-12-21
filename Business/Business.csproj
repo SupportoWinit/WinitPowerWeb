@@ -494,6 +494,7 @@
     </Compile>
     <Compile Include="Repository\DictionaryExtension.cs" />
     <Compile Include="Repository\GenericRepository.cs" />
+    <Compile Include="Repository\IsolatedContext.cs" />
     <Compile Include="Repository\IRepository.cs" />
     <Compile Include="Repository\ISynchronizationCollector.cs" />
     <Compile Include="Repository\RepoManager.cs" />

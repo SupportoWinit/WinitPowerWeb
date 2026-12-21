@@ -18,5 +18,10 @@ namespace Business.Repository.Custom
       /// <param name="cantLongitude">La longitudine del cantiere da generare.</param>
       /// <returns>Il nuovo cantiere gps con tutti i dati ricavabili</returns>
       Cant InitNewGpsCant(double cantLatitude, double cantLongitude);
+
+      /// <summary>
+      /// Inserisce il cantiere su un contesto isolato, senza salvare il contesto condiviso della request, e ne ritorna l'id.
+      /// </summary>
+      int AddIsolated(Cant entity);
   }
 }

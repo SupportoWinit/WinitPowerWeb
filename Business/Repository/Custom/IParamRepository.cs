@@ -15,6 +15,11 @@ namespace Business.Repository.Custom
         void ResetParametersRow();
 
         /// <summary>
+        /// Modifica e salva la riga dei parametri su un contesto isolato, senza salvare il contesto condiviso della request.
+        /// </summary>
+        void UpdateIsolated(Action<Param> change);
+
+        /// <summary>
         /// Metodo che dato un enum ritorna il valore corrispondente configurato
         /// </summary>
         /// <param name="enumToSearch">l'enum da ricercare</param>

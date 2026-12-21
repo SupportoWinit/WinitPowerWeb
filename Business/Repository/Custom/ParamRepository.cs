@@ -132,6 +132,34 @@ namespace Business.Repository.Custom
             PowerWebContext.SetToSession<Param>("General_ParametersRow", null);
         }
 
+        /// <summary>
+        /// Modifica e salva la riga dei parametri su un contesto isolato (vedi <see cref="IsolatedContext"/>), così da non
+        /// salvare insieme ai parametri eventuali registrazioni modificate nel contesto condiviso della request.
+        /// Le stesse modifiche sono applicate alle copie in memoria (riga in sessione e righe tracciate dal contesto condiviso),
+        /// che vengono poi marcate come non modificate: così chi rilegge i parametri nella stessa request vede i nuovi valori
+        /// e nessun SaveChanges successivo del contesto condiviso le riscrive.
+        /// </summary>
+        /// <param name="change">Le modifiche da applicare alla riga dei parametri (deve impostare solo campi scalari).</param>
+        public void UpdateIsolated(Action<Param> change)
+        {
+            IsolatedContext.Run(context => change(context.Param.First()));
+
+            // riga dei parametri in sessione (può appartenere al contesto di una request precedente)
+            var cachedRow = PowerWebContext.GetFromSession<Param>("General_ParametersRow") as Param;
+            if (cachedRow != null)
+                change(cachedRow);
+
+            // righe tracciate dal contesto condiviso: allineate e accettate come già salvate
+            foreach (var entry in Context.ChangeTracker.Entries<Param>().ToList())
+            {
+                if (!ReferenceEquals(entry.Entity, cachedRow))
+                    change(entry.Entity);
+
+                if (entry.State == System.Data.Entity.EntityState.Modified)
+                    entry.State = System.Data.Entity.EntityState.Unchanged;
+            }
+        }
+
         public override void SetEntityBeforeAddOrUpdate(Param entity)
         {
             //Salvo la DataOraUltimaModifica di quando era stato letto il Record dal Db x verificare che nessuno lo abbia modificato nel frattempo
@@ -621,14 +649,7 @@ namespace Business.Repository.Custom
                 //if (RepoManager.ParamRepo.GetCustomizationFromEnum(CustomizationEnum.AutoClosuresEnum) == (int)AutoClosuresEnum.Sede || RepoManager.ParamRepo.GetCustomizationFromEnum(CustomizationEnum.AutoClosuresFirstLast) == 1 || RepoManager.ParamRepo.GetCustomizationFromEnum(CustomizationEnum.AutoClosures) == 1 || RepoManager.ParamRepo.GetCustomizationFromEnum(CustomizationEnum.AutoClosuresXMinuteEnum) == 1 || RepoManager.ParamRepo.GetCustomizationFromEnum(CustomizationEnum.AutoClosuresAfterXEnum) == 1)
                 //DetachAllEntities();
 
-                var ecsbuilder = new EntityConnectionStringBuilder
-                {
-                    Provider = "System.Data.SqlClient",
-                    ProviderConnectionString = PowerWebConfig.ConnectionString,
-                    Metadata = string.Format(@"res://*/{0}.csdl|res://*/{0}.ssdl|res://*/{0}.msl", "PowerWebModel")
-                };
-
-                using (var context = new PowerWebEntities(ecsbuilder.ToString()))
+                using (var context = IsolatedContext.Create())
                 {
                     _log.InfoFormat("Impostazione a true del semaforo");
                     context.Param.First().Elaborate_Semaforo = true;
@@ -652,16 +673,9 @@ namespace Business.Repository.Custom
                 //if(RepoManager.ParamRepo.GetCustomizationFromEnum(CustomizationEnum.AutoClosuresEnum) == (int)AutoClosuresEnum.Sede || RepoManager.ParamRepo.GetCustomizationFromEnum(CustomizationEnum.AutoClosuresFirstLast) == 1 || RepoManager.ParamRepo.GetCustomizationFromEnum(CustomizationEnum.AutoClosures) == 1 || RepoManager.ParamRepo.GetCustomizationFromEnum(CustomizationEnum.AutoClosuresXMinuteEnum) == 1 || RepoManager.ParamRepo.GetCustomizationFromEnum(CustomizationEnum.AutoClosuresAfterXEnum) == 1)
                 //DetachAllEntities();
 
-                var ecsbuilder = new EntityConnectionStringBuilder
+                using (var context = IsolatedContext.Create())
                 {
-                    Provider = "System.Data.SqlClient",
-                    ProviderConnectionString = PowerWebConfig.ConnectionString,
-                    Metadata = string.Format(@"res://*/{0}.csdl|res://*/{0}.ssdl|res://*/{0}.msl", "PowerWebModel")
-                };
-
-                using (var context = new PowerWebEntities(ecsbuilder.ToString()))
-                {
-                    _log.InfoFormat("Impostazione a true del semaforo");
+                    _log.InfoFormat("Impostazione a false del semaforo");
                     context.Param.First().Elaborate_Semaforo = false;
                     context.SaveChanges();
                 }
@@ -684,14 +698,7 @@ namespace Business.Repository.Custom
             bool result = true;
             try
             {
-                var ecsbuilder = new EntityConnectionStringBuilder
-                {
-                    Provider = "System.Data.SqlClient",
-                    ProviderConnectionString = PowerWebConfig.ConnectionString,
-                    Metadata = string.Format(@"res://*/{0}.csdl|res://*/{0}.ssdl|res://*/{0}.msl", "PowerWebModel")
-                };
-
-                using (var context = new PowerWebEntities(ecsbuilder.ToString()))
+                using (var context = IsolatedContext.Create())
                 {
                     _log.InfoFormat("Impostazione a true del semaforo");
                     context.Param.First().ActivationDate = expiration.ToString();
@@ -712,14 +719,7 @@ namespace Business.Repository.Custom
         {
             try
             {
-                var ecsbuilder = new EntityConnectionStringBuilder
-                {
-                    Provider = "System.Data.SqlClient",
-                    ProviderConnectionString = PowerWebConfig.ConnectionString,
-                    Metadata = string.Format(@"res://*/{0}.csdl|res://*/{0}.ssdl|res://*/{0}.msl", "PowerWebModel")
-                };
-
-                using (var context = new PowerWebEntities(ecsbuilder.ToString()))
+                using (var context = IsolatedContext.Create())
                 {
                     _log.InfoFormat("Impostazione a true del semaforo");
                     context.Param.First().Indice_Timbrature_GeoBadge = ParametersRow.Indice_Timbrature_GeoBadge = index;
@@ -739,14 +739,7 @@ namespace Business.Repository.Custom
         {
             try
             {
-                var ecsbuilder = new EntityConnectionStringBuilder
-                {
-                    Provider = "System.Data.SqlClient",
-                    ProviderConnectionString = PowerWebConfig.ConnectionString,
-                    Metadata = string.Format(@"res://*/{0}.csdl|res://*/{0}.ssdl|res://*/{0}.msl", "PowerWebModel")
-                };
-
-                using (var context = new PowerWebEntities(ecsbuilder.ToString()))
+                using (var context = IsolatedContext.Create())
                 {
                     _log.InfoFormat("Impostazione a true del semaforo");
                     context.Param.First().Indice_Timbrature_FlutterApp = ParametersRow.Indice_Timbrature_FlutterApp = index;

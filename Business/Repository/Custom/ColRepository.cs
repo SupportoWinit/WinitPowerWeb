@@ -1786,6 +1786,27 @@ namespace Business.Repository.Custom
             return savedEntities;
         }
 
+        /// <summary>
+        /// Salvataggio su contesto isolato: come <see cref="SaveChanges"/> esegue anche la sincronizzazione verso i
+        /// sistemi esterni, lavorando sul change tracker del contesto isolato.
+        /// </summary>
+        protected override void SaveIsolatedContext(PowerWebEntities context)
+        {
+            try
+            {
+                synchronizationManager.AttachContext(context);
+                synchronizationManager.Collect();
+
+                context.SaveChanges();
+
+                synchronizationManager.SynchronizeEntities();
+            }
+            finally
+            {
+                synchronizationManager.AttachContext((PowerWebEntities)Context);
+            }
+        }
+
         public static string AggiungiZeriASinistra(string sStringa, int iLunghezzaStringa)
         {
             if (string.IsNullOrEmpty(sStringa)) return null;

@@ -2818,7 +2818,8 @@ namespace Business.BusinessServices.ElaborateService
                                                 {
                                                     try
                                                     {
-                                                        RepoManager.Tab_DistRepo.Add(distRow, true);
+                                                        // contesto isolato: Add(..., true) sul contesto condiviso salverebbe anche le registrazioni in elaborazione
+                                                        IsolatedContext.Run(context => { context.Tab_Dist.Add(distRow); });
                                                     }
                                                     catch (Exception ex)
                                                     {

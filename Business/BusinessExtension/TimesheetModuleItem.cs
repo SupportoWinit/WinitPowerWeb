@@ -1823,11 +1823,11 @@ namespace Business.BusinessExtension
                 //Salva/aggiorna il repository
                 if (isNew)
                 {
-                    RepoManager.Col_Monte_MinutiRepo.Add(current_mm_row, true);
+                    RepoManager.Col_Monte_MinutiRepo.AddIsolated(new[] { current_mm_row }); // contesto isolato
                 }
                 else
                 {
-                    RepoManager.Col_Monte_MinutiRepo.Update(current_mm_row, true);
+                    RepoManager.Col_Monte_MinutiRepo.UpdateIsolated(new[] { current_mm_row }); // contesto isolato
                 }
 
                 DateTime processingMonth = month.AddMonths(1);
@@ -1856,8 +1856,8 @@ namespace Business.BusinessExtension
                         //Se siamo a dicembre, salva l'anno
                         if (processingMonth.Month == 12)
                         {
-                            RepoManager.Col_Monte_MinutiRepo.Update(current_mm_row, true);
-                            RepoManager.Col_Monte_MinutiRepo.SaveChanges();
+                            // salvataggio su contesto isolato (non salva le registrazioni modificate in memoria nella request)
+                            RepoManager.Col_Monte_MinutiRepo.UpdateIsolated(new[] { current_mm_row });
                         }
 
                         processingMonth = processingMonth.AddMonths(1);
@@ -1867,8 +1867,8 @@ namespace Business.BusinessExtension
                 }
                 if (current_mm_row != default(Col_Monte_Minuti))
                 {
-                    RepoManager.Col_Monte_MinutiRepo.Update(current_mm_row, true);
-                    RepoManager.Col_Monte_MinutiRepo.SaveChanges();
+                    // salvataggio su contesto isolato (non salva le registrazioni modificate in memoria nella request)
+                    RepoManager.Col_Monte_MinutiRepo.UpdateIsolated(new[] { current_mm_row });
                 }
             }
             else 
@@ -1922,11 +1922,11 @@ namespace Business.BusinessExtension
                 //Salva/aggiorna il repository
                 if (isNew)
                 {
-                    RepoManager.Col_Monte_MinutiRepo.Add(current_mm_row, true);
+                    RepoManager.Col_Monte_MinutiRepo.AddIsolated(new[] { current_mm_row }); // contesto isolato
                 }
                 else
                 {
-                    RepoManager.Col_Monte_MinutiRepo.Update(current_mm_row, true);
+                    RepoManager.Col_Monte_MinutiRepo.UpdateIsolated(new[] { current_mm_row }); // contesto isolato
                 }
 
                 DateTime processingMonth = month.AddMonths(1);
@@ -1955,8 +1955,8 @@ namespace Business.BusinessExtension
                         //Se siamo a dicembre, salva l'anno
                         if (processingMonth.Month == 12)
                         {
-                            RepoManager.Col_Monte_MinutiRepo.Update(current_mm_row, true);
-                            RepoManager.Col_Monte_MinutiRepo.SaveChanges();
+                            // salvataggio su contesto isolato (non salva le registrazioni modificate in memoria nella request)
+                            RepoManager.Col_Monte_MinutiRepo.UpdateIsolated(new[] { current_mm_row });
                         }
 
                         processingMonth = processingMonth.AddMonths(1);
@@ -1966,8 +1966,8 @@ namespace Business.BusinessExtension
                 }
                 if (current_mm_row != default(Col_Monte_Minuti))
                 {
-                    RepoManager.Col_Monte_MinutiRepo.Update(current_mm_row, true);
-                    RepoManager.Col_Monte_MinutiRepo.SaveChanges();
+                    // salvataggio su contesto isolato (non salva le registrazioni modificate in memoria nella request)
+                    RepoManager.Col_Monte_MinutiRepo.UpdateIsolated(new[] { current_mm_row });
                 }
             }
             
@@ -5344,7 +5344,7 @@ namespace Business.BusinessExtension
                         CommonService.SetPropertyValue(current_mm_row, prName, DEFAULT_MONTEMINUTI);
                     }
                     CommonService.SetPropertyValue(current_mm_row, string.Format("M{0}_Col_Monte_Minuti", 12.ToString("00")), lastRiposo);
-                    RepoManager.Col_Monte_MinutiRepo.Add(current_mm_row, true);
+                    RepoManager.Col_Monte_MinutiRepo.AddIsolated(new[] { current_mm_row }); // contesto isolato
                 }
                 else 
                 {
@@ -5358,7 +5358,7 @@ namespace Business.BusinessExtension
                         CommonService.SetPropertyValue(current_mm_row, prName, DEFAULT_MONTEMINUTI);
                     }
                     CommonService.SetPropertyValue(current_mm_row, string.Format("M{0}_Col_Monte_Minuti", lastMonth.ToString("00")), lastRiposo);
-                    RepoManager.Col_Monte_MinutiRepo.Add(current_mm_row, true);
+                    RepoManager.Col_Monte_MinutiRepo.AddIsolated(new[] { current_mm_row }); // contesto isolato
                 }
                     
             }
@@ -5523,7 +5523,7 @@ namespace Business.BusinessExtension
                 }
                 monte = RepoManager.Col_Monte_MinutiRepo.FirstOrDefault(cmm => cmm.Col_Id == colId && cmm.Anno_Col_Monte_Minuti == firstMonthDate.Year && cmm.Monte_Minuti_Justification == "RIPOSI");
                 CommonService.SetPropertyValue(monte, string.Format("M{0}_Col_Monte_Minuti", lastMonthDate.Month.ToString("00")), lastRiposo);
-                RepoManager.Col_Monte_MinutiRepo.Update(monte, true);
+                RepoManager.Col_Monte_MinutiRepo.UpdateIsolated(new[] { monte }); // contesto isolato
             }
             // inserimento del calcolo dei totali all'interno dell'oggetto timesheet
             newTimesheet.PopulateHoursWithDate(daysMinutes);
@@ -14220,6 +14220,7 @@ namespace Business.BusinessExtension
         private static void saveStrordinariCartellini(List<TimesheetModuleItem> generatedStraordinariCartellini)
         {
             List<Timesheet> timesheetsToSave = new List<Timesheet>();
+            List<Col> colsToSave = new List<Col>();
             foreach (TimesheetModuleItem tmi in generatedStraordinariCartellini)
             {
                 Col col = RepoManager.ColRepo.SingleOrDefault(c => c.Col_Id == tmi.ColId);
@@ -14229,11 +14230,14 @@ namespace Business.BusinessExtension
                 if (col != default(Col) && (col.Data_Ultimo_Cartellino_Elaborato == null || col.Data_Ultimo_Cartellino_Elaborato < tmi.StartDate))
                 {
                     col.Data_Ultimo_Cartellino_Elaborato = tmi.StartDate;
+                    colsToSave.Add(col);
                 }
             }
 
-            RepoManager.TimesheetRepo.Add(timesheetsToSave, true);
-            RepoManager.ColRepo.SaveChanges();
+            // salvataggio su contesto isolato: Add(..., true) e ColRepo.SaveChanges() salvavano l'intero contesto condiviso,
+            // comprese le Reg_V/Reg lette e modificate in memoria durante il calcolo dei cartellini
+            RepoManager.TimesheetRepo.AddIsolated(timesheetsToSave);
+            RepoManager.ColRepo.UpdateIsolated(colsToSave);
         }
 
         public object this[string propertyName]

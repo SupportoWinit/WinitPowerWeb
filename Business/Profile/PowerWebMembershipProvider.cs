@@ -124,13 +124,14 @@ namespace Business.Profile
                 newUser.SecretQuestion = question;
                 newUser.SecretAnswer = answer;
 
-                RepoManager.UtentiRepo.Add(newUser, true);
+                // salvataggi su contesto isolato (non salvano le registrazioni eventualmente modificate nella request)
+                RepoManager.UtentiRepo.AddIsolated(new[] { newUser });
 
                 //Quando si INSERISCE un NUOVO UTENTE in Tabella Uteneti viene creato AUTOMATICAMENTE anche il corrispondente record in TAB_AUT per il nuovo Utente
                 Tab_Aut newTabAut = RepoManager.Tab_AutRepo.Init();
                 newTabAut.Del_Aut = newTabAut.Funz_Aut = newTabAut.Ins_Aut = newTabAut.Mod_Aut = 10;
-                newTabAut.Utenti = newUser;
-                RepoManager.Tab_AutRepo.Add(newTabAut, true);
+                newTabAut.Utenti_Id = newUser.Utenti_Id;
+                RepoManager.Tab_AutRepo.AddIsolated(new[] { newTabAut });
 
 
             }
@@ -245,11 +246,11 @@ namespace Business.Profile
                 Password_Hash_Utenti_History = utente.PasswordHash_Utente
             };
 
-            RepoManager.Utenti_HistoryRepo.Add(userHistory);
-
             try
             {
-                RepoManager.UtentiRepo.SaveChanges();
+                // salvataggi su contesto isolato (non salvano le registrazioni eventualmente modificate nella request)
+                RepoManager.UtentiRepo.UpdateIsolated(new[] { utente });
+                RepoManager.Utenti_HistoryRepo.AddIsolated(new[] { userHistory });
             }
             catch (DbUpdateException ex)
             {
@@ -475,7 +476,8 @@ namespace Business.Profile
 
             utente.SecretQuestion = secretQuestion;
 
-            RepoManager.SaveChanges();
+            // salvataggio su contesto isolato (non salva le registrazioni eventualmente modificate nella request)
+            RepoManager.UtentiRepo.UpdateIsolated(new[] { utente });
 
         }
         public static void SetUserSecretAnswer(string userName, string secretAnswer)
@@ -484,7 +486,8 @@ namespace Business.Profile
 
             utente.SecretAnswer = secretAnswer;
 
-            RepoManager.SaveChanges();
+            // salvataggio su contesto isolato (non salva le registrazioni eventualmente modificate nella request)
+            RepoManager.UtentiRepo.UpdateIsolated(new[] { utente });
 
         }
         private static List<Tab_Aut> InitUserTabAuts()
@@ -675,7 +678,8 @@ namespace Business.Profile
             if (utente != null)
             {
                 utente.PasswordHash_Utente = BusinessService.Encrypt(newPassword, utente.SaltKey_Utente);
-                RepoManager.UtentiRepo.SaveChanges();
+                // salvataggio su contesto isolato (non salva le registrazioni eventualmente modificate nella request)
+                RepoManager.UtentiRepo.UpdateIsolated(new[] { utente });
                 return true;
             }
 

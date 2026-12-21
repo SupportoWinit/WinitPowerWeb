@@ -152,6 +152,47 @@ namespace Business.Repository.Custom
             return savedEntities;
         }
 
+        /// <summary>
+        /// Inserisce il cantiere su un contesto isolato (vedi <see cref="IsolatedContext"/>) e ne ritorna l'id.
+        /// Da usare quando il contesto condiviso della request può contenere registrazioni modificate e non da salvare
+        /// (es. creazione dei cantieri GPS durante l'elaborazione): Add(..., true) le salverebbe insieme al cantiere.
+        /// Del cantiere passato vengono copiati solo i valori scalari; al termine gli viene impostato il Cant_Id generato.
+        /// Il salvataggio non partecipa all'eventuale transazione dell'elaborazione.
+        /// </summary>
+        /// <param name="entity">Il cantiere da inserire (non deve essere aggiunto al contesto condiviso).</param>
+        /// <returns>L'id del cantiere inserito.</returns>
+        public int AddIsolated(Cant entity)
+        {
+            using (var scope = new System.Transactions.TransactionScope(System.Transactions.TransactionScopeOption.Suppress))
+            using (var context = IsolatedContext.Create())
+            {
+                var newCant = new Cant();
+                context.Cant.Add(newCant);
+                context.Entry(newCant).CurrentValues.SetValues(entity);
+                newCant.Cant_Id = 0;
+
+                try
+                {
+                    // la sincronizzazione verso i sistemi esterni lavora sul change tracker: la si fa sul contesto isolato
+                    synchronizationManager.AttachContext(context);
+                    synchronizationManager.Collect();
+
+                    context.SaveChanges();
+
+                    synchronizationManager.SynchronizeEntities();
+                }
+                finally
+                {
+                    synchronizationManager.AttachContext(Context);
+                }
+
+                scope.Complete();
+
+                entity.Cant_Id = newCant.Cant_Id;
+                return newCant.Cant_Id;
+            }
+        }
+
         public override void Add(Cant entity, bool saveChanges = false)
         {
 

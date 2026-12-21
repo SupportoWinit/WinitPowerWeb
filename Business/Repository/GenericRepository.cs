@@ -131,6 +131,88 @@ namespace Business.Repository
                 entry.State = EntityState.Detached;
         }
 
+        #region SALVATAGGIO SU CONTESTO ISOLATO
+
+        public virtual void UpdateIsolated(IEnumerable<TEntity> entities)
+        {
+            SaveIsolated(entities, EntityState.Modified);
+        }
+
+        public virtual void AddIsolated(IEnumerable<TEntity> entities)
+        {
+            SaveIsolated(entities, EntityState.Added);
+        }
+
+        /// <summary>
+        /// Esegue il salvataggio del contesto isolato. Da ridefinire nei repository che al salvataggio devono fare
+        /// operazioni aggiuntive sul change tracker (es. sincronizzazione verso sistemi esterni).
+        /// </summary>
+        protected virtual void SaveIsolatedContext(PowerWebEntities context)
+        {
+            context.SaveChanges();
+        }
+
+        /// <summary>
+        /// Copia i valori scalari delle entità in un contesto isolato (vedi <see cref="IsolatedContext"/>) e li salva,
+        /// fuori dall'eventuale transazione ambientale. In questo modo non vengono salvate le altre entità
+        /// (in particolare le registrazioni) modificate nel contesto condiviso della request.
+        /// </summary>
+        private void SaveIsolated(IEnumerable<TEntity> entities, EntityState state)
+        {
+            var originals = (entities ?? Enumerable.Empty<TEntity>()).Where(entity => entity != null).Distinct().ToList();
+            if (!originals.Any())
+                return;
+
+            using (var scope = new TransactionScope(TransactionScopeOption.Suppress))
+            using (var context = IsolatedContext.Create())
+            {
+                var set = context.Set<TEntity>();
+                var copies = new List<TEntity>();
+
+                foreach (var original in originals)
+                {
+                    var copy = set.Create();
+                    set.Add(copy);
+                    context.Entry(copy).CurrentValues.SetValues(original);
+
+                    if (state == EntityState.Modified)
+                        context.Entry(copy).State = EntityState.Modified;
+
+                    copies.Add(copy);
+                }
+
+                SaveIsolatedContext(context);
+                scope.Complete();
+
+                // riporta le chiavi (anche quelle generate dal database) sulle entità originali
+                var stateManager = ((System.Data.Entity.Infrastructure.IObjectContextAdapter)context).ObjectContext.ObjectStateManager;
+                for (int i = 0; i < copies.Count; i++)
+                {
+                    var key = stateManager.GetObjectStateEntry(copies[i]).EntityKey;
+                    if (key == null || key.EntityKeyValues == null)
+                        continue;
+
+                    foreach (var keyValue in key.EntityKeyValues)
+                    {
+                        var keyProperty = originals[i].GetType().GetProperty(keyValue.Key);
+                        if (keyProperty != null && keyProperty.CanWrite && !Equals(keyProperty.GetValue(originals[i], null), keyValue.Value))
+                            keyProperty.SetValue(originals[i], keyValue.Value, null);
+                    }
+                }
+            }
+
+            // le entità già tracciate dal contesto condiviso sono ora salvate: le si marca come non modificate così
+            // che un SaveChanges successivo del contesto condiviso non le riscriva
+            foreach (var original in originals)
+            {
+                var entry = Context.Entry(original);
+                if (entry.State == EntityState.Modified)
+                    entry.State = EntityState.Unchanged;
+            }
+        }
+
+        #endregion
+
         #region UPDATE
 
         public virtual void Update(IEnumerable<TEntity> entities, bool saveChanges = false)

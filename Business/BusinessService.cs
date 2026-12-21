@@ -1415,8 +1415,8 @@ namespace Business
                     if (!String.IsNullOrEmpty(licence))
                     {
                         //memorizza
-                        paramsRow.ActivationDate = licence;
-                        RepoManager.ParamRepo.SaveChanges();
+                        // salvataggio su contesto isolato (non salva le registrazioni eventualmente modificate nella request)
+                        RepoManager.ParamRepo.UpdateIsolated(p => p.ActivationDate = licence);
 
                         // imposta i dati di upadate per il cliente corrente
                         SendUpdateParams();
@@ -1564,10 +1564,15 @@ namespace Business
                 byte[] expDateBytes = BitConverter.GetBytes(expDate.Ticks);
                 byte[] connDateBytes = BitConverter.GetBytes(DateTime.UtcNow.Date.Ticks);
 
-                paramsRow.PublicKey = RSACSP.ToXmlString(false);
-                paramsRow.ActivationDate = Convert.ToBase64String(RSACSP.Encrypt(expDateBytes, false));
+                string publicKey = RSACSP.ToXmlString(false);
+                string activationDate = Convert.ToBase64String(RSACSP.Encrypt(expDateBytes, false));
 
-                RepoManager.ParamRepo.SaveChanges();
+                // salvataggio su contesto isolato (non salva le registrazioni eventualmente modificate nella request)
+                RepoManager.ParamRepo.UpdateIsolated(p =>
+                {
+                    p.PublicKey = publicKey;
+                    p.ActivationDate = activationDate;
+                });
 
                 try
                 {
@@ -1999,8 +2004,30 @@ namespace Business
             //ManageEditFormTemplate(editFormTemplates);
 
             // al termine delle operazioni, se si è modificato qualcosa allora si salva il contesto
+            // (salvataggio dei soli flag dei moduli su contesto isolato: il SaveChanges del contesto condiviso
+            // salverebbe anche le registrazioni eventualmente modificate nella request)
             if (isEdited)
-                RepoManager.ParamRepo.SaveChanges();
+            {
+                Param edited = RepoManager.ParamRepo.ParametersRow;
+                RepoManager.ParamRepo.UpdateIsolated(p =>
+                {
+                    p.Abilita_Orari = edited.Abilita_Orari;
+                    p.Abilita_Cartellino = edited.Abilita_Cartellino;
+                    p.Abilita_Monte_Minuti = edited.Abilita_Monte_Minuti;
+                    p.Abilita_Arrotondamenti = edited.Abilita_Arrotondamenti;
+                    p.Abilita_Notturno = edited.Abilita_Notturno;
+                    p.Abilita_Viaggi = edited.Abilita_Viaggi;
+                    p.Abilita_Att = edited.Abilita_Att;
+                    p.Abilita_Schedulatore = edited.Abilita_Schedulatore;
+                    p.Abilita_GPS = edited.Abilita_GPS;
+                    p.Abilita_Pass = edited.Abilita_Pass;
+                    p.Abilita_Confronto_Ore_Budget = edited.Abilita_Confronto_Ore_Budget;
+                    p.Abilita_Where_Is_It = edited.Abilita_Where_Is_It;
+                    p.Abilita_Aut_Str = edited.Abilita_Aut_Str;
+                    p.Abilita_Notifiche = edited.Abilita_Notifiche;
+                    p.Abilita_Privacy = edited.Abilita_Privacy;
+                });
+            }
         }
 
         /// <summary>

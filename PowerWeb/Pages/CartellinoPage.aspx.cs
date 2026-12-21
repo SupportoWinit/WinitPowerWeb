@@ -422,6 +422,7 @@ namespace PowerWeb.Pages
             #region AGGIORNAMENTO DATA ELABORAZIONE COLLABORATORE
 
             JArray elaboratedColsDates = new JArray();
+            List<Col> colsToSave = new List<Col>();
 
             foreach (Col processingCol in collaboratori)
             {
@@ -429,10 +430,11 @@ namespace PowerWeb.Pages
                 if (processingCol.Data_Ultimo_Cartellino_Elaborato == null || processingCol.Data_Ultimo_Cartellino_Elaborato < selectedPickerDate)
                 {
                     processingCol.Data_Ultimo_Cartellino_Elaborato = selectedPickerDate;
-
+                    colsToSave.Add(processingCol);
                 }
             }
-            RepoManager.ColRepo.SaveChanges();
+            // salvataggio su contesto isolato (non salva le registrazioni eventualmente modificate nella request)
+            RepoManager.ColRepo.UpdateIsolated(colsToSave);
 
             dataSource.Add("dataSource", cartelliniDataSource);
             dataSource.Add("columns", SerializeColumns(selectedPickerDate, optionsObj));
@@ -849,20 +851,22 @@ namespace PowerWeb.Pages
             {
                 //Recupera le opzioni del cartellino
 
-                var DBparameters = RepoManager.ParamRepo.DbSet.First();
-
-                DBparameters.Cartellino_Divisione_Piano_Notturno_Diurno = Convert.ToBoolean(newParams["devidePlanByDayNight"]);
-                DBparameters.Cartellino_Visualizza_Piano = Convert.ToBoolean(newParams["showPiano"]);
-                DBparameters.Cartellino_Visualizza_Ore = Convert.ToBoolean(newParams["showOre"]);
-                DBparameters.Cartellino_Visualizza_Motivazioni = Convert.ToBoolean(newParams["showJust"]);
-                DBparameters.Cartellino_Visualizza_Delta = Convert.ToBoolean(newParams["showDelta"]);
-                DBparameters.Cartellino_Visualizza_Viaggi = Convert.ToBoolean(newParams["showViaggi"]);
-                DBparameters.Cartellino_Visualizza_Totale = Convert.ToBoolean(newParams["showTotale"]);
-                DBparameters.Cartellino_Totale_Prima_Colonna = Convert.ToBoolean(newParams["totalInFirstColumn"]);
-                DBparameters.Cartellino_Dividi_Altra_Anagrafica = Convert.ToBoolean(newParams["devideByOtherEntity"]);
-                DBparameters.Cartellino_Usa_Rettifiche_Cartellino = Convert.ToBoolean(newParams["insertCorrectionRow"]);
-                DBparameters.Cartellino_Visualizza_Totali_Settimanali = Convert.ToInt32(Convert.ToBoolean(newParams["showWeeklyTotals"]));
-                RepoManager.ParamRepo.SaveChanges();
+                // salvataggio su contesto isolato (non salva le registrazioni eventualmente modificate nella request)
+                RepoManager.ParamRepo.UpdateIsolated(p =>
+                {
+                    p.Cartellino_Divisione_Piano_Notturno_Diurno = Convert.ToBoolean(newParams["devidePlanByDayNight"]);
+                    p.Cartellino_Visualizza_Piano = Convert.ToBoolean(newParams["showPiano"]);
+                    p.Cartellino_Visualizza_Ore = Convert.ToBoolean(newParams["showOre"]);
+                    p.Cartellino_Visualizza_Motivazioni = Convert.ToBoolean(newParams["showJust"]);
+                    p.Cartellino_Visualizza_Delta = Convert.ToBoolean(newParams["showDelta"]);
+                    p.Cartellino_Visualizza_Viaggi = Convert.ToBoolean(newParams["showViaggi"]);
+                    p.Cartellino_Visualizza_Totale = Convert.ToBoolean(newParams["showTotale"]);
+                    p.Cartellino_Totale_Prima_Colonna = Convert.ToBoolean(newParams["totalInFirstColumn"]);
+                    p.Cartellino_Dividi_Altra_Anagrafica = Convert.ToBoolean(newParams["devideByOtherEntity"]);
+                    p.Cartellino_Usa_Rettifiche_Cartellino = Convert.ToBoolean(newParams["insertCorrectionRow"]);
+                    p.Cartellino_Visualizza_Totali_Settimanali = Convert.ToInt32(Convert.ToBoolean(newParams["showWeeklyTotals"]));
+                });
+                var DBparameters = RepoManager.ParamRepo.ParametersRow;
 
 
                 //Salva le opzioni a database
@@ -914,6 +918,8 @@ namespace PowerWeb.Pages
                 {
                     if (col != default(Col))
                     {
+                        List<Timesheet> timesheetsToAdd = new List<Timesheet>();
+                        List<Timesheet> timesheetsToUpdate = new List<Timesheet>();
                         foreach (JObject obj in editCartellinoToSave)
                         {
                             //Recupare il nome della risorsa dalla Tab_Decod
@@ -969,20 +975,26 @@ namespace PowerWeb.Pages
                             //Se è nuovo lo aggiunge, altrimenti lo aggiorna
                             if (isNew)
                             {
-                                RepoManager.TimesheetRepo.Add(timesheet);
+                                timesheetsToAdd.Add(timesheet);
+                            }
+                            else
+                            {
+                                timesheetsToUpdate.Add(timesheet);
                             }
 
 
                         }
 
-                        RepoManager.TimesheetRepo.SaveChanges();
+                        // salvataggio su contesto isolato (non salva le registrazioni eventualmente modificate nella request)
+                        RepoManager.TimesheetRepo.AddIsolated(timesheetsToAdd);
+                        RepoManager.TimesheetRepo.UpdateIsolated(timesheetsToUpdate);
 
                         //Se il cartellino appena salvato è successivo a quello precedentemente elaborato, aggiorna la data
                         if (col.Data_Ultimo_Cartellino_Elaborato == null || col.Data_Ultimo_Cartellino_Elaborato < selectedDate)
                         {
                             col.Data_Ultimo_Cartellino_Elaborato = selectedDate;
+                            RepoManager.ColRepo.UpdateIsolated(new[] { col });
                         }
-                        RepoManager.ColRepo.SaveChanges();
                     }
 
 
@@ -1020,6 +1032,7 @@ namespace PowerWeb.Pages
             IQueryable<Timesheet> colTimesheets;
 
             IEnumerable<Col> collaboratori = RepoManager.ColRepo.Find(c => selectedCollab.Contains(c.Col_Id)).ToList();
+            List<Col> colsToSave = new List<Col>();
 
             try
             {
@@ -1027,8 +1040,8 @@ namespace PowerWeb.Pages
                 {
 
                     //Per ogni collaboratore selezionato, rimuove i cartellini salvati per il mese indicato
+                    // (DeleteFromQuery cancella direttamente su database: il SaveChanges che seguiva non salvava nulla di proprio)
                     RepoManager.TimesheetRepo.DeleteFromQuery(ts => ts.ColId == col.Col_Id && ts.Month == selectedPickerDate);
-                    RepoManager.TimesheetRepo.SaveChanges();
                     colTimesheets = RepoManager.TimesheetRepo.Find(ts => ts.ColId == col.Col_Id).AsQueryable();
 
                     //Se quelli appena eliminati erano gli ultimi cartellini elaborati, porta la data di ultima elaborazione all'ultimo cartellino salvato o a NULL se non più presenti
@@ -1048,11 +1061,12 @@ namespace PowerWeb.Pages
                         newDateObj.Add("codice", col.Col_Id);
                         newDateObj.Add("date", col.Data_Ultimo_Cartellino_Elaborato);
                         newDatesArray.Add(newDateObj);
+                        colsToSave.Add(col);
                     }
                 }
 
-                RepoManager.TimesheetRepo.SaveChanges();
-                RepoManager.ColRepo.SaveChanges();
+                // salvataggio su contesto isolato (non salva le registrazioni eventualmente modificate nella request)
+                RepoManager.ColRepo.UpdateIsolated(colsToSave);
 
             }
 
@@ -2064,6 +2078,7 @@ namespace PowerWeb.Pages
                 #region AGGIORNAMENTO DATA EXPORT COLLABORATORE
 
                 JArray exportedColsDates = new JArray();
+                List<Col> exportedCols = new List<Col>();
 
                 foreach (var colId in selectedCols)
                 {
@@ -2073,6 +2088,7 @@ namespace PowerWeb.Pages
                         if (processingCol.Data_Ultimo_Cartellino_Esportato == null || processingCol.Data_Ultimo_Cartellino_Esportato < period)
                         {
                             processingCol.Data_Ultimo_Cartellino_Esportato = period;
+                            exportedCols.Add(processingCol);
 
                             JObject colDate = new JObject();
                             colDate.Add("codice", processingCol.Col_Id);
@@ -2082,7 +2098,8 @@ namespace PowerWeb.Pages
                         }
                     }
                 }
-                RepoManager.ColRepo.SaveChanges();
+                // salvataggio su contesto isolato (non salva le registrazioni eventualmente modificate nella request)
+                RepoManager.ColRepo.UpdateIsolated(exportedCols);
 
                 response.Add("exportedDatesCols", "Test"/*exportedColsDates*/);
 

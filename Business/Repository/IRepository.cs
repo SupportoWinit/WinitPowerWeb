@@ -95,6 +95,18 @@ namespace Business.Repository
         void Update(IEnumerable<TEntity> entities, bool saveChanges = false);
 
         /// <summary>
+        /// Salva le modifiche alle entità su un contesto isolato (solo valori scalari), senza salvare il contesto
+        /// condiviso della request; le entità tracciate dal contesto condiviso vengono poi marcate come non modificate.
+        /// </summary>
+        void UpdateIsolated(IEnumerable<TEntity> entities);
+
+        /// <summary>
+        /// Inserisce le entità su un contesto isolato (solo valori scalari), senza aggiungerle al contesto condiviso
+        /// della request; le chiavi generate vengono riportate sulle entità passate.
+        /// </summary>
+        void AddIsolated(IEnumerable<TEntity> entities);
+
+        /// <summary>
         /// Gets all.
         /// </summary>
         /// <returns></returns>

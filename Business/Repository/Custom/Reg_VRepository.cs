@@ -6163,7 +6163,8 @@ namespace Business.Repository.Custom
             }
 
             //viene aggiornato il campo nella tebella collaboratori
-            RepoManager.ColRepo.Update(cols, true);
+            // (contesto isolato: Update(cols, true) salvava l'intero contesto condiviso, comprese le registrazioni)
+            RepoManager.ColRepo.UpdateIsolated(cols);
 
             return errors;
         }
@@ -6236,7 +6237,7 @@ namespace Business.Repository.Custom
             }
 
             if (isToSaveChanges)
-                RepoManager.Col_Monte_MinutiRepo.Update(totalsForCol, true);
+                RepoManager.Col_Monte_MinutiRepo.UpdateIsolated(totalsForCol); // contesto isolato
 
             //viene ritornata la somma ottenuta
             return sum;
@@ -6298,15 +6299,15 @@ namespace Business.Repository.Custom
             if (colMonthsMinutesToAddOrUpdate.Any())
             {
                 // aggiungo eventuali dati da aggiungere (se presenti)
-                if (colMonthsMinutesToAddOrUpdate.Any(monthMin => monthMin.Col_Monte_Minuti_Id == 0))
-                    RepoManager.Col_Monte_MinutiRepo.Add(colMonthsMinutesToAddOrUpdate.Where(monthMin => monthMin.Col_Monte_Minuti_Id == 0));
+                // (contesto isolato: il SaveChanges del contesto condiviso salvava anche le registrazioni)
+                var monthMinutesToAdd = colMonthsMinutesToAddOrUpdate.Where(monthMin => monthMin.Col_Monte_Minuti_Id == 0).ToList();
+                var monthMinutesToUpdate = colMonthsMinutesToAddOrUpdate.Where(monthMin => monthMin.Col_Monte_Minuti_Id != 0).ToList();
 
-                // modifico eventuali dati da modificare (se presenti)
-                if (colMonthsMinutesToAddOrUpdate.Any(monthMin => monthMin.Col_Monte_Minuti_Id != 0))
-                    RepoManager.Col_Monte_MinutiRepo.Update(colMonthsMinutesToAddOrUpdate.Where(monthMin => monthMin.Col_Monte_Minuti_Id != 0));
+                if (monthMinutesToAdd.Any())
+                    RepoManager.Col_Monte_MinutiRepo.AddIsolated(monthMinutesToAdd);
 
-                // salvataggio delle modifiche effettuate al database
-                RepoManager.Col_Monte_MinutiRepo.SaveChanges();
+                if (monthMinutesToUpdate.Any())
+                    RepoManager.Col_Monte_MinutiRepo.UpdateIsolated(monthMinutesToUpdate);
             }
         }
 
@@ -7809,12 +7810,9 @@ namespace Business.Repository.Custom
             }
             #endregion
 
-            try 
-            {
-                RepoManager.Tab_DistRepo.SaveChanges();
-            }
-            catch (Exception e) 
-            { _log.Error("SaveChanges del context condiviso fallito durante l'elaborazione dei viaggi", e); }
+            // NB: qui in passato c'era RepoManager.Tab_DistRepo.SaveChanges(). Le righe distanze sono inserite con BulkInsert
+            // (InserisciTab_Dist) e i viaggi sono BulkInsert nel chiamante: quel SaveChanges non salvava nulla di proprio,
+            // salvava solo le registrazioni modificate in memoria nel contesto condiviso, a meta' elaborazione.
             
 
             #region Gestione Viaggi Inizio/Fine Giornata
@@ -7989,7 +7987,8 @@ namespace Business.Repository.Custom
         {
             try
             {
-                RepoManager.Tab_DistRepo.Context.BulkInsert(new List<Tab_Dist> { distRow });
+                // contesto isolato: la riga distanze resta anche in caso di rollback dell'elaborazione
+                IsolatedContext.Run(context => context.BulkInsert(new List<Tab_Dist> { distRow }));
             }
             catch (Exception ex)
             {
